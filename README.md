@@ -1,13 +1,18 @@
 # Abizeitung
 
-Alle nutzen dieselbe Seite. Im Abschnitt **Redaktion** schaltet das Passwort die Redaktionsfunktionen frei. Im Grundgerüst sieht die Redaktion dort den Eingangszähler. Beim ersten Start entsteht eine leere SQLite-Datenbank.
+Eine Seite mit Schülerformular und Redaktionsansicht. Die Vorschau läuft vollständig im Browser. Der React-Code liegt in `src/`.
 
 ## Lokal starten
 
-1. Im Projektordner `python app.py` ausführen (Python 3, keine Zusatzpakete).
-2. Ein Redaktionspasswort für diesen Start eingeben.
-3. Im Browser <http://127.0.0.1:8000> öffnen. Unter **Redaktion** das Passwort eingeben und **Freischalten** wählen. **Abmelden** sperrt den Bereich wieder.
+Im Projektordner mit Node.js 20.19+ oder 22.12+:
 
-Zum Beenden im Terminal Strg+C drücken. Die Datenbank bleibt im lokalen Ordner `daten/`. Der Server lauscht nur auf diesem Computer.
+```sh
+npm ci
+npm run dev
+```
 
-Der weitere Funktionsumfang steht im [Website-Plan](Abizeitung-Website-Plan.md).
+Die von Vite angezeigte Adresse öffnen. Unter **Redaktion** lautet das Demo-Passwort **redaktion**. „Diesen Browser 30 Tage merken“ merkt sich die Ansicht über einen Browserneustart hinweg. Ohne Häkchen gilt sie für die Tabsitzung. **Abmelden** entfernt die Auswahl.
+
+Vorgemerkte Steckbriefe sind nur in diesem Tab sichtbar und verschwinden beim Neuladen. Das Demo-Passwort steuert die Oberfläche. Es eignet sich nicht zum Schutz echter Redaktionstexte.
+
+Mit `npm run build` entsteht die statische Website in `dist/`. `npm run preview` zeigt diesen Build lokal an. Für diese Vorschau wird kein Python-Prozess benötigt.
