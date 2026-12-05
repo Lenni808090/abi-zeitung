@@ -56,13 +56,17 @@ function App() {
   const newsroom = hash === '#redaktion' || (!hash && editor);
   return <>
     <header className="masthead"><div className="mast-inner">
-      <a className="wordmark" href="#steckbrief"><i aria-hidden="true" />Abizeitung</a>
+      <div>
+        <span className="mast-credit">brought to you by <strong>Leonard Inc.</strong></span>
+        <a className="wordmark" href="#steckbrief"><i aria-hidden="true" />Abizeitung</a>
+      </div>
       <nav aria-label="Ansicht"><a href="#steckbrief" aria-current={!newsroom ? 'page' : undefined}>Steckbrief</a>
         <a href="#redaktion" aria-current={newsroom ? 'page' : undefined}>Redaktion</a></nav>
     </div></header>
     <main>
       {notice && <p role="status">{notice}</p>}
-      <div hidden={newsroom}><ProfileForm onSave={data => setEntries(list => [{ ...data, id: list.length + 1 }, ...list])} /></div>
+      <div hidden={newsroom}><ProfileForm previousTowns={entries.map(entry => entry.wohnort.trim()).filter(Boolean)}
+        onSave={data => setEntries(list => [{ ...data, id: list.length + 1 }, ...list])} /></div>
       {newsroom && (editor ? <Inbox entries={entries} onLogout={logout} /> : <Login onLogin={login} />)}
     </main>
   </>;
