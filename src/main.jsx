@@ -65,7 +65,7 @@ function App() {
     </div></header>
     <main>
       {notice && <p role="status">{notice}</p>}
-      <div hidden={newsroom}><ProfileForm previousTowns={entries.map(entry => entry.wohnort.trim()).filter(Boolean)}
+      <div hidden={newsroom}><ProfileForm
         onSave={data => setEntries(list => [{ ...data, id: list.length + 1 }, ...list])} /></div>
       {newsroom && (editor ? <Inbox entries={entries} onLogout={logout} /> : <Login onLogin={login} />)}
     </main>
