@@ -1,16 +1,7 @@
 import React, { useState } from 'react';
 
-const seminars = [
-  'Chemie - Lebensmittelchemie',
-  'Englisch - Southern gothic',
-  'Geographie - Der Bayerische Wald',
-  'Geschichte - Brauchtum im Lk Cham zur Zeit des Nationalsozialismus',
-  'Latein - Heimatverbundenheit und Verlust in der Antike',
-  'Physik - Experimentalphysik',
-  'PuG - Fußball unterm Hakenkreuz',
-  'Sport - Trainingslehre',
-];
-
+import fields from './fields.json';
+const { seminars } = fields;
 export default function SeminarField() {
   const [value, setValue] = useState('');
   return <div className="seminar-field">

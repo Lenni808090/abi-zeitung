@@ -2,38 +2,37 @@ import React, { useState } from 'react';
 import SeminarField from './SeminarField.jsx';
 import BirthdayField from './BirthdayField.jsx';
 
-const subjects = ['PuG', 'Wirtschaft', 'Englisch', 'Bio', 'Latein', 'Sport'];
-export const questions = [
-  ['lieblingscharakter', 'Lieblingscharakter', 160],
-  ['bestes_schulerlebnis', 'Bestes Schulerlebnis', 1200],
-  ['zukunftsplaene', 'Zukunftspläne', 500],
-  ['lebensmotto', 'Lebensmotto', 300],
-];
+import NameField from './NameField.jsx';
+import { api } from './api.js';
+import fields from './fields.json';
+const { subjects, questions } = fields;
 
 export default function ProfileForm({ onSave }) {
   const [done, setDone] = useState(false);
-  function submit(event) {
+  const [student,setStudent] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  async function submit(event) {
     event.preventDefault();
+    if (!student || busy) return;
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    if (data.geburtstag) {
-      const [year, month, day] = data.geburtstag.split('-');
-      data.geburtstag = [day, month, year].join('.');
-    }
-    onSave(data);
-    setDone(true);
+    setBusy(true); setError('');
+    try {
+      await api('profiles', { ...data, student:student.id });
+      setDone(true); onSave();
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   if (done) return <section aria-live="polite">
-    <h1>Steckbrief vorgemerkt.</h1><p>Du findest ihn jetzt unter „Redaktion“. Beim Neuladen wird diese Vorschau geleert.</p>
-    <button onClick={() => setDone(false)}>Weiteren Steckbrief ausprobieren</button>
+    <h1>Steckbrief abgegeben.</h1><p>Danke, {student.name}! Dein Steckbrief ist bei der Redaktion angekommen.</p>
   </section>;
   return <>
     <h1>Dein Steckbrief</h1>
     <p className="intro">Für die Abizeitung. Felder mit * sind Pflicht.</p>
-    <form onSubmit={submit}>
+    <NameField selected={student} onSelect={setStudent} />
+    <form onSubmit={submit} hidden={!student}>
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>
         <div className="fields">
-          <label>Name *<input name="name" autoComplete="name" maxLength={120} required /></label>
           <BirthdayField />
           <label className="town-field">Wohnort<input type="text" name="wohnort" maxLength={120} /></label>
           <SeminarField />
@@ -51,7 +50,8 @@ export default function ProfileForm({ onSave }) {
             : <input name={name} maxLength={limit} />}</label>
         )}</div>
       </section>
-      <div className="actions"><button>Steckbrief vormerken</button></div>
+      <div className="actions">{error && <span role="alert">{error}</span>}
+        <button disabled={busy}>{busy ? 'Wird gespeichert ...' : 'Steckbrief abgeben'}</button></div>
     </form>
   </>;
 }
