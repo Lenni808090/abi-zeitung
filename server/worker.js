@@ -78,6 +78,9 @@ async function route(request, env) {
     const version = exists ? await hash(current.answers) : null;
     if ((body.version ?? null) !== version) fail(409, 'Jemand hat diesen Steckbrief inzwischen geändert.');
     if (current.answers === encoded) return json({ saved:true, answers:data, version });
+    if (!current.bound_student && body.confirmedStudent !== id) {
+      fail(428, 'Bitte bestätige zuerst, dass dies dein eigener Steckbrief ist.');
+    }
 
     // Both statements commit together. A stale form cannot claim a profile,
     // and concurrent first saves in two tabs can only claim one student.

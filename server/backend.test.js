@@ -41,7 +41,11 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.deepEqual(JSON.parse((await request(publicPath)).body), { answers:{}, version:null });
   const browsers = ids.map(() => crypto.randomUUID());
   assert.equal((await request('profiles',{student:ids[0],...form})).status,400);
-  const writes = await Promise.all(ids.map((student,i) => request('profiles',{student,...form,browserId:browsers[i]})));
+  const first = { student:ids[0], ...form, browserId:browsers[0] };
+  assert.equal((await request('profiles',first)).status,428);
+  assert.equal((await request('profiles',{...first,confirmedStudent:ids[1]})).status,428);
+  assert.deepEqual(JSON.parse((await request(publicPath)).body), { answers:{}, version:null });
+  const writes = await Promise.all(ids.map((student,i) => request('profiles',{student,...form,browserId:browsers[i],confirmedStudent:student})));
   assert.ok(writes.every(reply => reply.status === 201));
   assert.equal((await request('profiles',{student:ids[0],...form,browserId:browsers[0]})).status,409);
   const login = await request('login',{password:'test-pass',remember:true});
@@ -76,12 +80,15 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request('profiles',{...edit,browserId:unbound})).status,409);
   assert.equal((await request('profiles',{...edit,browserId:unbound,version:saved.version,wohnort:'x'.repeat(121)})).status,400);
   assert.equal((await request('profiles',{...saved.answers,student:ids[0],browserId:unbound,version:saved.version})).status,200);
-  assert.equal((await request('profiles',{...otherEdit,browserId:unbound})).status,200);
+  assert.equal((await request('profiles',{...edit,browserId:unbound,version:saved.version})).status,428);
+  assert.equal((await request('profiles',{...otherEdit,browserId:unbound})).status,428);
+  assert.equal((await request('profiles',{...otherEdit,browserId:unbound,confirmedStudent:ids[1]})).status,200);
+  assert.equal((await request('profiles',{...otherEdit,confirmedStudent:ids[1]})).status,403);
 
   const sharedBrowser = crypto.randomUUID();
   const firstSaves = await Promise.all(ids.slice(2,4).map(async student => {
     const snapshot = JSON.parse((await request('steckbrief?student='+student)).body);
-    return request('profiles',{...form,student,browserId:sharedBrowser,version:snapshot.version,lebensmotto:'Erster Entwurf'});
+    return request('profiles',{...form,student,browserId:sharedBrowser,confirmedStudent:student,version:snapshot.version,lebensmotto:'Erster Entwurf'});
   }));
   assert.deepEqual(firstSaves.map(r=>r.status).sort(),[200,403]);
   await cleanup(); child = start();

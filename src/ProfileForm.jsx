@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import SeminarField from './SeminarField.jsx';
 import BirthdayField from './BirthdayField.jsx';
 
@@ -8,6 +8,23 @@ import { useLiveData } from './useLiveData.js';
 import { getBrowserId } from './browserIdentity.js';
 import fields from './fields.json';
 const { subjects, questions } = fields;
+
+function ConfirmProfile({ name, onCancel, onConfirm }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} onCancel={onCancel} aria-labelledby="confirm-title" aria-describedby="confirm-description">
+    <h2 id="confirm-title">Ist das dein Steckbrief?</h2>
+    <p id="confirm-description">Du speicherst für <strong>{name}</strong>. Danach kannst du mit diesem Browser nur diesen Steckbrief ändern.</p>
+    <div className="actions">
+      <button type="button" className="link" autoFocus onClick={onCancel}>Abbrechen</button>
+      <button type="button" onClick={onConfirm}>Ja, das bin ich. Speichern</button>
+    </div>
+  </dialog>;
+}
 
 export default function ProfileForm({ onSave }) {
   const [student,setStudent] = useState(null);
@@ -25,22 +42,36 @@ function Profile({ student, onSave }) {
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
+  const [pending,setPending] = useState(null);
   const base = draft ?? live.data;
   const conflict = draft && live.data && draft.version !== live.data.version;
   async function submit(event) {
     event.preventDefault();
-    if (!base || busy || conflict) return;
-    const data = Object.fromEntries(new FormData(event.currentTarget));
+    if (!base || busy || conflict || pending) return;
+    await save({ ...Object.fromEntries(new FormData(event.currentTarget)), student:student.id, version:base.version });
+  }
+  async function save(data) {
     setBusy(true); setError(''); setNotice('');
+    const payload = { ...data };
     try {
-      const saved = await api('profiles', { ...data, student:student.id, version:base.version, browserId:await getBrowserId() });
+      payload.browserId ??= await getBrowserId();
+      const saved = await api('profiles', payload);
       live.apply(saved); setDraft(null); setNotice('Steckbrief gespeichert.'); onSave();
     } catch (e) {
+      if (e.status === 428) {
+        setPending(payload);
+        return;
+      }
       setError(e.message);
       if (e.status === 409) live.refresh();
     } finally { setBusy(false); }
   }
   return <>
+    {pending && <ConfirmProfile name={student.name} onCancel={() => setPending(null)} onConfirm={() => {
+      const confirmed = { ...pending, confirmedStudent:pending.student };
+      setPending(null);
+      save(confirmed);
+    }} />}
     {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
     {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
     {base && <form key={base.version ?? 'neu'} onSubmit={submit} onChange={() => { setDraft(base); setError(''); setNotice(''); }}>
