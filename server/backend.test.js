@@ -15,7 +15,10 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   mkdirSync(join(cwd, 'server'));
   copyFileSync('server/schema.sql', join(cwd,'server/schema.sql'));
   const ids = Array.from({length:100}, () => crypto.randomUUID());
-  writeFileSync(join(cwd,'daten/namen.sql'), ids.map((id,i) => `INSERT OR IGNORE INTO students VALUES ('${id}','Test ${i}','test ${i}');`).join('\n'));
+  const hyphenatedName = {id:crypto.randomUUID(), name:'Testname Schulz-Meier'};
+  const roster = ids.map((id,i) => `INSERT OR IGNORE INTO students VALUES ('${id}','Test ${i}','test ${i}');`);
+  roster.push(`INSERT OR IGNORE INTO students VALUES ('${hyphenatedName.id}','${hyphenatedName.name}','testname schulz-meier');`);
+  writeFileSync(join(cwd,'daten/namen.sql'), roster.join('\n'));
   writeFileSync(join(cwd,'daten/redaktion-passwort.txt'),'test-pass');
   const pending = new Map();
   function start() {
@@ -35,6 +38,9 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const matches = JSON.parse((await request('names?q=test')).body);
   assert.equal(matches.length,8);
   assert.deepEqual(Object.keys(matches[0]),['id','name']);
+  for (const q of ['Meier', 'Schulz-Meier', 'Schulz Meier', 'Schulz‑Meier']) {
+    assert.deepEqual(JSON.parse((await request('names?q=' + encodeURIComponent(q))).body), [hyphenatedName]);
+  }
   assert.equal((await request('profiles')).status,404);
   assert.equal((await request('login',{password:'falsch'})).status,401);
   const form = { w_seminar:'Sport - Trainingslehre',leistungsfach:'Sport' };

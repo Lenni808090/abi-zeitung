@@ -51,10 +51,11 @@ async function route(request, env) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Ungültige Eingabe.');
   }
   if (request.method === 'GET' && path === '/api/names') {
-    const term = normalize(string(url.searchParams.get('q') || '', 120));
+    const term = normalize(string(url.searchParams.get('q') || '', 120).replace(/[-‐‑]/g, ' '));
     if (term.length < 2) return json([]);
     const words = term.split(' ').map(w => '% ' + w.replace(/[!%_]/g, '!$&') + '%');
-    const where = words.map(() => "(' ' || search) LIKE ? ESCAPE '!'").join(' AND ');
+    const search = "(' ' || replace(replace(replace(search, '-', ' '), '‐', ' '), '‑', ' '))";
+    const where = words.map(() => search + " LIKE ? ESCAPE '!'").join(' AND ');
     return json((await query('SELECT id, name FROM students WHERE ' + where + ' ORDER BY name LIMIT 8', ...words).all()).results);
   }
   if (request.method === 'GET' && path === '/api/steckbrief') {

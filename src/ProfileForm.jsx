@@ -39,36 +39,44 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
+  const [pending,setPending] = useState(null);
   const form = useRef(null);
+  const skippedPrompt = useRef(null);
   const base = draft ?? live.data;
   const conflict = draft && live.data && draft.version !== live.data.version;
   useEffect(() => {
     if (editor && live.error?.status === 401) onSessionExpired();
   }, [editor, live.error, onSessionExpired]);
-  async function submit(event) {
-    event.preventDefault();
-    await save(false);
-  }
-  async function save(confirmed) {
-    if (editor || !form.current || !base || busy || conflict) return;
-    if (!form.current.checkValidity()) {
-      setError('Bitte prüfe die Pflichtfelder im Steckbrief.');
-      return;
+  useEffect(() => {
+    if (prompt?.kind !== 'confirm' || pending) {
+      skippedPrompt.current = null;
+    } else if (skippedPrompt.current !== prompt) {
+      // History survives reloads, but the unsaved form does not.
+      skippedPrompt.current = prompt;
+      onBack();
     }
+  }, [prompt, pending, onBack]);
+  function submit(event) {
+    event.preventDefault();
+    if (editor || !form.current || !base || busy || conflict) return;
     const payload = { ...Object.fromEntries(new FormData(form.current)), student:student.id, version:base.version };
-    if (confirmed) payload.confirmedStudent = student.id;
+    save(payload);
+  }
+  async function save(payload) {
     setBusy(true); setError(''); setNotice('');
     try {
-      payload.browserId = await getBrowserId();
+      payload.browserId ??= await getBrowserId();
       const saved = await api('profiles', payload);
       live.apply(saved); setDraft(null); setNotice('Steckbrief gespeichert.');
-      if (confirmed) onBack();
+      setPending(null);
     } catch (e) {
       if (e.status === 428) {
+        setPending(payload);
         onPrompt({ kind: 'confirm' });
         return;
       }
       if (e.status === 403) {
+        setPending(null);
         onPrompt({ kind: 'blocked', message: e.message });
         return;
       }
@@ -77,11 +85,13 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     } finally { setBusy(false); }
   }
   return <>
-    {prompt?.kind === 'confirm' && <ProfileDialog title="Ist das dein Steckbrief?" onCancel={onBack}
+    {prompt?.kind === 'confirm' && pending && <ProfileDialog title="Ist das dein Steckbrief?" onCancel={() => { if (!busy) setPending(null); }}
       description={<>Du speicherst für <strong>{student.name}</strong>. Danach kannst du nur diesen Steckbrief ändern.</>}>
       {(error || conflict) && <span role="alert">{error || 'Es gibt eine neuere Fassung.'}</span>}
-      <button type="button" className="link" autoFocus onClick={onBack}>Abbrechen</button>
-      <button type="button" disabled={!base || busy || !!conflict} onClick={() => save(true)}>Ja, das bin ich. Speichern</button>
+      <button type="button" className="link" autoFocus disabled={busy} onClick={() => setPending(null)}>Abbrechen</button>
+      <button type="button" disabled={busy || !!conflict} onClick={() => save({ ...pending, confirmedStudent:student.id })}>
+        {busy ? 'Wird gespeichert …' : 'Ja, das bin ich. Speichern'}
+      </button>
     </ProfileDialog>}
     {prompt?.kind === 'blocked' && <ProfileDialog className="blocked-dialog" title="Speichern gesperrt" description={prompt.message} onCancel={onBack}>
       <button type="button" autoFocus onClick={onBack}>Verstanden</button>
@@ -89,7 +99,7 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
     {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
     {base && <form ref={form} key={base.version ?? 'neu'}
-      onSubmit={submit} onChange={() => { setDraft(base); setError(''); setNotice(''); }}>
+      onSubmit={submit} onChange={() => { setDraft(base); setPending(null); setError(''); setNotice(''); }}>
       <fieldset disabled={busy || editor} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>

@@ -15,7 +15,8 @@ function currentView() {
 
 function App() {
   const dialog = useRef(null);
-  const [editor, setEditor] = useState(false);
+  const [editorSession, setEditor] = useState(null);
+  const editor = editorSession === true;
   const [{ student, opened, prompt }, setView] = useState(currentView);
   const [sessionError, setSessionError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
@@ -37,7 +38,7 @@ function App() {
   }, [loginOpen, opened, editor]);
   useEffect(() => {
     let active = true;
-    api('session').then(data => { if (active) setEditor(data.editor); }).catch(() => {});
+    api('session').then(data => { if (active) setEditor(current => current ?? data.editor); }).catch(() => {});
     return () => { active = false; };
   }, []);
   function navigate(student, opened = false, prompt = null, replace = false) {
