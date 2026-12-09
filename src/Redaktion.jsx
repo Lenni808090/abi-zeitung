@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { useLiveData } from './useLiveData.js';
 import fields from './fields.json';
 
 export function Login({ onLogin }) {
@@ -20,49 +21,56 @@ export function Login({ onLogin }) {
   </form>;
 }
 
-function Entry({ item, onExpired }) {
-  const [revision,setRevision] = useState(item.revision);
+function Entry({ item, onExpired, onSaved, refresh }) {
+  const [draft,setDraft] = useState(null);
+  const base = draft ?? item;
+  const conflict = draft && draft.revision !== item.revision;
   const [saved,setSaved] = useState('');
   const [busy,setBusy] = useState(false);
   async function save(event) {
     event.preventDefault();
+    if (busy || conflict) return;
     const form = new FormData(event.currentTarget);
+    const changes = { article:form.get('article').trim(), assignee:form.get('assignee').trim(), finished:form.has('finished') };
     setBusy(true); setSaved('');
     try {
-      const result = await api('editorial', { student:item.student, revision,
-        article:form.get('article'), assignee:form.get('assignee'), finished:form.has('finished') });
-      setRevision(result.revision); setSaved('Gespeichert.');
-    } catch (e) { if (e.status === 401) onExpired(); else setSaved(e.message); } finally { setBusy(false); }
+      const result = await api('editorial', { student:item.student, revision:base.revision, ...changes });
+      onSaved(item.student, { ...changes, revision:result.revision });
+      setDraft(null); setSaved('Gespeichert.');
+    } catch (e) {
+      if (e.status === 401) onExpired();
+      else { setSaved(e.message); if (e.status === 409) refresh(); }
+    } finally { setBusy(false); }
   }
-  return <details>
+  return <details onToggle={event => { if (event.currentTarget.open) refresh(); }}>
     <summary>{item.name}<span>{item.w_seminar}</span></summary>
     <dl>{[['wohnort','Wohnort'],['geburtstag','Geburtstag'],['leistungsfach','Leistungsfach'],...fields.questions]
       .filter(([key]) => item[key]).map(([key,title]) => <div key={key}><dt>{title}</dt><dd>{key === 'geburtstag' ? item[key].split('-').reverse().join('.') : item[key]}</dd></div>)}</dl>
-    <form className="editor-fields" onSubmit={save} onChange={() => setSaved('')}>
-      <label>Zuständig<input name="assignee" defaultValue={item.assignee} maxLength={120} /></label>
-      <label>Abi-Text<textarea rows={6} name="article" defaultValue={item.article} maxLength={12000} /></label>
-      <label className="choice"><input name="finished" type="checkbox" defaultChecked={!!item.finished} /> Text ist fertig</label>
-      <div><button disabled={busy}>Speichern</button> <span role="status">{saved}</span></div>
+    <form key={base.revision} className="editor-fields" onSubmit={save} onChange={() => {setDraft(base); setSaved('');}}>
+      <label>Zuständig<input name="assignee" disabled={busy} defaultValue={base.assignee} maxLength={120} /></label>
+      <label>Abi-Text<textarea rows={6} disabled={busy} name="article" defaultValue={base.article} maxLength={12000} /></label>
+      <label className="choice"><input name="finished" type="checkbox" disabled={busy} defaultChecked={!!base.finished} /> Text ist fertig</label>
+      {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
+        <button type="button" className="link" onClick={() => {setDraft(null); setSaved('');}}>Gespeicherte Fassung übernehmen</button></p>}
+      <div><button disabled={busy || !!conflict}>Speichern</button> <span role="status">{saved}</span></div>
     </form>
   </details>;
 }
 export function Inbox({ version, onLogout }) {
-  const [entries,setEntries] = useState(null);
+  const {data:entries, error:loadError, refresh, apply} = useLiveData('profiles', version);
   const [error,setError] = useState('');
-  const [retry,setRetry] = useState(0);
   useEffect(() => {
-    const controller = new AbortController();
-    api('profiles', undefined, controller.signal).then(setEntries).catch(e => {
-      if (e.status === 401) onLogout(); else if (!controller.signal.aborted) setError(e.message);
-    });
-    return () => controller.abort();
-  }, [version, retry]);
+    if (loadError?.status === 401) onLogout();
+  }, [loadError, onLogout]);
+  function update(student, changes) {
+    apply(list => list.map(row => row.student === student && row.revision < changes.revision ? {...row, ...changes} : row));
+  }
   return <>
     <div className="inbox-head"><h2>Eingegangene Steckbriefe</h2>
       <button className="link" onClick={async () => { try { await api('logout', {}); onLogout(); } catch(e) { setError(e.message); } }}>Abmelden</button></div>
-    {error ? <p role="alert">{error} <button className="link" onClick={() => {setError(''); setRetry(v => v + 1);}}>Erneut laden</button></p>
-      : !entries ? <p role="status">Steckbriefe werden geladen …</p>
-      : entries.length ? entries.map(item => <Entry key={item.student} item={item} onExpired={onLogout} />)
+    {(error || loadError) && <p role="alert">{error || loadError.message} <button className="link" onClick={() => {setError(''); refresh();}}>Erneut laden</button></p>}
+    {!entries ? (!loadError && <p role="status">Steckbriefe werden geladen …</p>)
+      : entries.length ? entries.map(item => <Entry key={item.student} item={item} onExpired={onLogout} onSaved={update} refresh={refresh} />)
       : <p>Bisher wurde kein Steckbrief abgegeben.</p>}
   </>;
 }

@@ -4,39 +4,54 @@ import BirthdayField from './BirthdayField.jsx';
 
 import NameField from './NameField.jsx';
 import { api } from './api.js';
+import { useLiveData } from './useLiveData.js';
+import { getBrowserId } from './browserIdentity.js';
 import fields from './fields.json';
 const { subjects, questions } = fields;
 
 export default function ProfileForm({ onSave }) {
-  const [done, setDone] = useState(false);
   const [student,setStudent] = useState(null);
+  return <>
+    <h1>Steckbriefe</h1>
+    <p className="intro">Du kannst alle Steckbriefe lesen. Wähle zum Speichern deinen eigenen Namen. Dein Browser merkt sich diese Auswahl beim ersten Speichern einer Änderung.</p>
+    <NameField selected={student} onSelect={setStudent} />
+    {student && <Profile key={student.id} student={student} onSave={onSave} />}
+  </>;
+}
+
+function Profile({ student, onSave }) {
+  const live = useLiveData('steckbrief?student=' + encodeURIComponent(student.id));
+  const [draft,setDraft] = useState(null);
+  const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
+  const base = draft ?? live.data;
+  const conflict = draft && live.data && draft.version !== live.data.version;
   async function submit(event) {
     event.preventDefault();
-    if (!student || busy) return;
+    if (!base || busy || conflict) return;
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setNotice('');
     try {
-      await api('profiles', { ...data, student:student.id });
-      setDone(true); onSave();
-    } catch (e) { setError(e.message); } finally { setBusy(false); }
+      const saved = await api('profiles', { ...data, student:student.id, version:base.version, browserId:await getBrowserId() });
+      live.apply(saved); setDraft(null); setNotice('Steckbrief gespeichert.'); onSave();
+    } catch (e) {
+      setError(e.message);
+      if (e.status === 409) live.refresh();
+    } finally { setBusy(false); }
   }
-  if (done) return <section aria-live="polite">
-    <h1>Steckbrief abgegeben.</h1><p>Danke, {student.name}! Dein Steckbrief ist bei der Redaktion angekommen.</p>
-  </section>;
   return <>
-    <h1>Dein Steckbrief</h1>
-    <p className="intro">Für die Abizeitung. Felder mit * sind Pflicht.</p>
-    <NameField selected={student} onSelect={setStudent} />
-    <form onSubmit={submit} hidden={!student}>
+    {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
+    {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
+    {base && <form key={base.version ?? 'neu'} onSubmit={submit} onChange={() => { setDraft(base); setError(''); setNotice(''); }}>
+      <fieldset disabled={busy} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>
         <div className="fields">
-          <BirthdayField />
-          <label className="town-field">Wohnort<input type="text" name="wohnort" maxLength={120} /></label>
-          <SeminarField />
-          <label>Leistungsfach *<select name="leistungsfach" required defaultValue="">
+          <BirthdayField value={base.answers.geburtstag} />
+          <label className="town-field">Wohnort<input type="text" name="wohnort" maxLength={120} defaultValue={base.answers.wohnort} /></label>
+          <SeminarField initialValue={base.answers.w_seminar} />
+          <label>Leistungsfach *<select name="leistungsfach" required defaultValue={base.answers.leistungsfach ?? ''}>
             <option value="" disabled>Bitte wählen</option>
             {subjects.map(s => <option key={s}>{s}</option>)}
           </select></label>
@@ -46,12 +61,16 @@ export default function ProfileForm({ onSave }) {
         <h2 id="fragen">Deine Antworten</h2>
         <div className="fields single">{questions.map(([name, label, limit]) =>
           <label key={name}>{label}{name === 'bestes_schulerlebnis' || name === 'zukunftsplaene'
-            ? <textarea name={name} rows={3} maxLength={limit} />
-            : <input name={name} maxLength={limit} />}</label>
+            ? <textarea name={name} rows={3} maxLength={limit} defaultValue={base.answers[name]} />
+            : <input name={name} maxLength={limit} defaultValue={base.answers[name]} />}<small>Max. {limit} Zeichen</small></label>
         )}</div>
       </section>
+      {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
+        <button type="button" className="link" onClick={() => { setDraft(null); setError(''); }}>Gespeicherte Fassung übernehmen</button></p>}
       <div className="actions">{error && <span role="alert">{error}</span>}
-        <button disabled={busy}>{busy ? 'Wird gespeichert ...' : 'Steckbrief abgeben'}</button></div>
-    </form>
+        <span role="status">{notice}</span>
+        <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : 'Steckbrief speichern'}</button></div>
+      </fieldset>
+    </form>}
   </>;
 }

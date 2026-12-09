@@ -1,6 +1,6 @@
 # Abizeitung
 
-Eine gemeinsame Seite für den Jahrgang. Schüler suchen ihren Namen und geben einmalig ihren Steckbrief ab. Die Redaktion öffnet den Posteingang über den Knopf oben rechts. Dort kann sie Beiträge zuweisen und Abi-Texte als Entwurf speichern oder als fertig markieren. Passwort und Sitzungen werden im Backend geprüft. Eine Namensauswahl allein bestätigt die Identität eines Schülers nicht.
+Eine gemeinsame Seite für den Jahrgang. Über die Namenssuche kann jeder mit dem Link alle Steckbriefe lesen. Beim ersten erfolgreichen Speichern einer Änderung bindet der Server die zufällig erzeugte Browserkennung an den gewählten Schüler. Weitere Änderungen dieses Browsers sind nur für diesen Steckbrief möglich. Die Kennung liegt in IndexedDB und gilt über Tabs und Browserneustarts hinweg, solange die Website-Daten erhalten bleiben. Beim Speichern prüft der Server die Feldgrenzen. Geöffnete Ansichten prüfen alle acht Sekunden und beim Zurückkehren auf Änderungen. Bei gleichzeitig bearbeiteten Fassungen bleiben eigene Eingaben bis zur Konfliktauflösung im Formular. Die Redaktion öffnet den Posteingang über den Knopf oben rechts. Dort kann sie Beiträge zuweisen und Abi-Texte als Entwurf speichern oder als fertig markieren. Passwort und Sitzungen werden im Backend geprüft. Eine Namensauswahl allein bestätigt die Identität eines Schülers nicht.
 
 ## Lokal ausprobieren
 
@@ -13,33 +13,22 @@ npm run dev
 
 Die lokale Redaktion verwendet das beim ersten API-Aufruf erzeugte Passwort in `daten/redaktion-passwort.txt`. Das Häkchen beim Login gilt für 30 Tage. Der Entwicklungsserver speichert die Steckbriefe in `daten/abi.sqlite`. Für eine neue Installation die Namen in `daten/namen.txt` hinterlegen, einen vollständigen Namen pro Zeile. Mit `node scripts/roster.js` die Importdatei erzeugen und den Entwicklungsserver neu starten. Wiederholte Importe erhalten bestehende Zuordnungen.
 
-## Online auf Cloudflare Workers Free
+## Online bei Cloudflare
 
-Frontend und API laufen unter derselben HTTPS-Adresse. Cloudflare D1 speichert die Daten. Nach der Veröffentlichung kann der lokale PC ausgeschaltet werden. Für die folgenden einmaligen Schritte ein kostenloses Cloudflare-Konto verwenden. Die lokale Namensliste erst hochladen, wenn sie online für die Suche freigegeben ist.
+GitHub Actions testet und veröffentlicht Änderungen nach einem Push auf `main`.
+Dafür im GitHub-Repository unter **Settings → Secrets and variables → Actions**
+das Repository-Secret `CLOUDFLARE_API_TOKEN` anlegen. Der Token braucht für
+das Cloudflare-Konto die Berechtigungen **Cloudflare Pages → Edit** und **D1 → Edit**.
+Die bestehende Online-Namensliste und das bei Cloudflare hinterlegte Redaktionspasswort werden bei diesen Updates weiterverwendet.
 
-1. Im Projektordner anmelden und die Datenbank erstellen.
+Das Projekt `abi-zeitung` verwendet Cloudflare Pages und die bereits erstellte D1-Datenbank in der EU. Zur Veröffentlichung im Projektordner ausführen:
 
-   ```sh
-   npx wrangler@4 login
-   npx wrangler@4 d1 create abi-zeitung --jurisdiction eu
-   ```
+```sh
+npm run online
+```
 
-2. Die ausgegebene `database_id` im vorhandenen Eintrag `d1_databases` in `wrangler.jsonc` ergänzen. Schema und Namensliste einspielen.
+Die Cloudflare-Anmeldung im Browser bestätigen. Der Befehl baut die Website, importiert die freigegebenen Namen, richtet das geheime Redaktionspasswort ein und veröffentlicht das Frontend samt API. Er prüft anschließend die Startseite, die öffentliche Namenssuche, die Redaktionsanmeldung und den Schutz des Posteingangs. Erst bei erfolgreicher Prüfung erscheint die Meldung **Online geprüft**.
 
-   ```sh
-   node scripts/roster.js
-   npx wrangler@4 d1 execute abi-zeitung --remote --file=server/schema.sql
-   npx wrangler@4 d1 execute abi-zeitung --remote --file=daten/namen.sql
-   ```
+Die Produktionsadresse ist https://abi-zeitung.pages.dev. Das zufällig erzeugte Passwort steht lokal in `daten/redaktion-online.txt`. Vor einer erneuten Veröffentlichung diese Datei aufbewahren. Weitere Veröffentlichungen mit derselben Namensliste behalten die Steckbriefe und Redaktionsentwürfe.
 
-3. Bauen und veröffentlichen. Anschließend das eigene Redaktionspasswort auf die verdeckte Eingabeaufforderung hin eingeben. Bis zur Einrichtung des Passworts ist der Online-Redaktionszugang gesperrt.
-
-   ```sh
-   npm run build
-   npx wrangler@4 deploy
-   npx wrangler@4 secret put EDITOR_PASSWORD
-   ```
-
-4. Die von Wrangler ausgegebene HTTPS-Adresse auf einem zweiten Gerät öffnen. Namenssuche, Anmeldung und Abmeldung prüfen. Ein Git-Push allein veröffentlicht das Backend nicht.
-
-Für eine spätere Aktualisierung erneut bauen und deployen. Bei Erreichen der Gratislimits können API-Anfragen zeitweise fehlschlagen. PDF-Vorschau und Buchexport sind weiterhin geplant.
+PDF-Vorschau und Buchexport sind weiterhin geplant.

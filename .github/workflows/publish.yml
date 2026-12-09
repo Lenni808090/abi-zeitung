@@ -1,0 +1,35 @@
+name: Abizeitung veröffentlichen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abi-zeitung-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Backend testen
+        run: node --test server/backend.test.js
+      - name: Website und API bauen
+        run: node scripts/build-pages.js
+      - name: Datenbank vorbereiten und Website veröffentlichen
+        env:
+          CLOUDFLARE_ACCOUNT_ID: df6dbd69f87cdcf5f9a77f204f4427ea
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx --yes wrangler@4.171.0 d1 execute DB --remote --yes --file=server/schema.sql
+          npx --yes wrangler@4.171.0 pages deploy dist --project-name=abi-zeitung --branch=main

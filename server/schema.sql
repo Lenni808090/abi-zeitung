@@ -11,3 +11,6 @@ CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, expires INTEGER NOT
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
 CREATE TABLE IF NOT EXISTS attempts (client TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_expiry ON attempts(until);
+CREATE TABLE IF NOT EXISTS browser_profiles (
+  browser_key TEXT PRIMARY KEY, student TEXT NOT NULL REFERENCES students(id)
+);

@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 
 import fields from './fields.json';
 const { seminars } = fields;
-export default function SeminarField() {
-  const [value, setValue] = useState('');
+export default function SeminarField({ initialValue = '' }) {
+  const [value, setValue] = useState(initialValue);
   return <div className="seminar-field">
     <label htmlFor="w-seminar">W-Seminar *</label>
     <div className="seminar-control">

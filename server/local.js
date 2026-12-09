@@ -11,14 +11,27 @@ const passwordFile = 'daten/redaktion-passwort.txt';
 if (!existsSync(passwordFile)) writeFileSync(passwordFile, randomBytes(18).toString('base64url'), { flag: 'wx', mode: 0o600 });
 export const localEnv = {
   EDITOR_PASSWORD: readFileSync(passwordFile,'utf8').trim(),
-  DB: { prepare(sql) {
-    const statement = db.prepare(sql);
-    return { bind(...args) { return {
-      first: () => statement.get(...args),
-      all: () => ({ results: statement.all(...args) }),
-      run: () => ({ meta: statement.run(...args) }),
-    }; } };
-  } }
+  DB: {
+    batch(statements) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const results = statements.map(statement => statement.run());
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    prepare(sql) {
+      const statement = db.prepare(sql);
+      return { bind(...args) { return {
+        first: () => statement.get(...args),
+        all: () => ({ results: statement.all(...args) }),
+        run: () => ({ meta: statement.run(...args) }),
+      }; } };
+    }
+  }
 };
 process.on('message', async ({ id, url, method, headers, body }) => {
   try {

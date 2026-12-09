@@ -37,9 +37,13 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request('profiles')).status,401);
   assert.equal((await request('login',{password:'falsch'})).status,401);
   const form = { w_seminar:'Sport - Trainingslehre',leistungsfach:'Sport' };
-  const writes = await Promise.all(ids.map(student => request('profiles',{student,...form})));
+  const publicPath = 'steckbrief?student=' + ids[0];
+  assert.deepEqual(JSON.parse((await request(publicPath)).body), { answers:{}, version:null });
+  const browsers = ids.map(() => crypto.randomUUID());
+  assert.equal((await request('profiles',{student:ids[0],...form})).status,400);
+  const writes = await Promise.all(ids.map((student,i) => request('profiles',{student,...form,browserId:browsers[i]})));
   assert.ok(writes.every(reply => reply.status === 201));
-  assert.equal((await request('profiles',{student:ids[0],...form})).status,409);
+  assert.equal((await request('profiles',{student:ids[0],...form,browserId:browsers[0]})).status,409);
   const login = await request('login',{password:'test-pass',remember:true});
   assert.equal(login.status,200);
   assert.match(login.headers['set-cookie'],/HttpOnly.*Secure.*Max-Age/);
@@ -48,10 +52,48 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request('editorial',entry)).status,401);
   assert.equal((await request('editorial',entry,cookie)).status,200);
   assert.equal((await request('editorial',entry,cookie)).status,409);
+  const before = JSON.parse((await request(publicPath)).body);
+  assert.deepEqual(Object.keys(before).sort(), ['answers','version']);
+  const edit = { student:ids[0], browserId:browsers[0], ...form, version:before.version, lebensmotto:'Neue Fassung' };
+  for (const invalid of [{lebensmotto:'a'.repeat(301)}, {geburtstag:'2026-02-31'}, {leistungsfach:'Unbekannt'}]) {
+    assert.equal((await request('profiles',{...edit,...invalid})).status,400);
+    assert.deepEqual(JSON.parse((await request(publicPath)).body), before);
+  }
+  const parallel = await Promise.all(['Neue Fassung A','Neue Fassung B'].map(lebensmotto =>
+    request('profiles',{...edit,lebensmotto,article:'Darf nicht gespeichert werden'})));
+  assert.deepEqual(parallel.map(result => result.status).sort(),[200,409]);
+  const saved = JSON.parse(parallel.find(result => result.status === 200).body);
+  assert.notEqual(saved.version,before.version);
+  const secondPath = 'steckbrief?student=' + ids[1];
+  const second = JSON.parse((await request(secondPath)).body);
+  const otherEdit = { ...edit, student:ids[1], version:second.version };
+  const blocked = await request('profiles', otherEdit);
+  assert.equal(blocked.status,403);
+  assert.equal(JSON.parse(blocked.body).error,'Nö, so wird das nichts. Bleib schön bei deinem.');
+  assert.deepEqual(JSON.parse((await request(secondPath)).body),second);
+
+  const unbound = crypto.randomUUID();
+  assert.equal((await request('profiles',{...edit,browserId:unbound})).status,409);
+  assert.equal((await request('profiles',{...edit,browserId:unbound,version:saved.version,wohnort:'x'.repeat(121)})).status,400);
+  assert.equal((await request('profiles',{...saved.answers,student:ids[0],browserId:unbound,version:saved.version})).status,200);
+  assert.equal((await request('profiles',{...otherEdit,browserId:unbound})).status,200);
+
+  const sharedBrowser = crypto.randomUUID();
+  const firstSaves = await Promise.all(ids.slice(2,4).map(async student => {
+    const snapshot = JSON.parse((await request('steckbrief?student='+student)).body);
+    return request('profiles',{...form,student,browserId:sharedBrowser,version:snapshot.version,lebensmotto:'Erster Entwurf'});
+  }));
+  assert.deepEqual(firstSaves.map(r=>r.status).sort(),[200,403]);
   await cleanup(); child = start();
   const profiles = JSON.parse((await request('profiles',undefined,cookie)).body);
   assert.equal(profiles.length,100);
   assert.equal(profiles.find(p => p.student === ids[0]).article,entry.article);
+  const reopened = JSON.parse((await request(publicPath)).body);
+  assert.equal(reopened.answers.lebensmotto,saved.answers.lebensmotto);
+  assert.equal(reopened.version,saved.version);
+  assert.equal((await request('profiles',otherEdit)).status,403);
+  assert.equal((await request('profiles',{...edit,version:reopened.version,lebensmotto:'Weiterbearbeitet'})).status,200);
+  for (const key of ['article','assignee','finished','revision']) assert.ok(!(key in reopened.answers));
   assert.equal((await request('logout',{},cookie)).status,200);
   assert.equal((await request('profiles',undefined,cookie)).status,401);
 });
