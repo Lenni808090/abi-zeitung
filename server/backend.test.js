@@ -61,6 +61,25 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal(login.status,200);
   assert.match(login.headers['set-cookie'],/HttpOnly.*Secure.*Max-Age/);
   const cookie = login.headers['set-cookie'].split(';')[0];
+  const editorSave = 'profiles?redaktion=1';
+  const newPath = 'steckbrief?student=' + hyphenatedName.id;
+  const submission = {student:hyphenatedName.id, version:null, article:'Erster Abi-Text'};
+  assert.equal((await request(editorSave, submission)).status,401);
+  const created = await request(editorSave, submission, cookie);
+  assert.equal(created.status,201);
+  const draft = JSON.parse(created.body);
+  assert.deepEqual(JSON.parse((await request(newPath + '&redaktion=1', undefined, cookie)).body), draft);
+  const publicDraft = JSON.parse((await request(newPath)).body);
+  assert.ok(!('article' in publicDraft));
+  assert.equal((await request('profiles',{...submission, browserId:browsers[0], version:publicDraft.version})).status,403);
+  const update = {...submission, version:draft.version, ...form, wohnort:'Cham', article:'Überarbeitet'};
+  assert.equal((await request(editorSave, update, cookie)).status,200);
+  const current = JSON.parse((await request(newPath + '&redaktion=1',undefined,cookie)).body);
+  assert.equal(current.answers.wohnort,'Cham');
+  assert.equal(current.article,'Überarbeitet');
+  assert.equal((await request(editorSave,{...update,version:current.version,article:'Fertig'},cookie)).status,200);
+  assert.equal((await request(editorSave,{...update,version:current.version,wohnort:'Veraltet'},cookie)).status,409);
+  assert.equal(JSON.parse((await request(newPath,undefined)).body).answers.wohnort,'Cham');
   const article = 'Unser Testtext';
   const db = new DatabaseSync(join(cwd, 'daten/abi.sqlite'));
   try {
@@ -85,7 +104,10 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.notEqual(saved.version,before.version);
   const secondPath = 'steckbrief?student=' + ids[1];
   const second = JSON.parse((await request(secondPath)).body);
-  assert.deepEqual(JSON.parse((await request(secondPath + '&redaktion=1', undefined, cookie)).body), {...second, article:''});
+  const secondEditorial = JSON.parse((await request(secondPath + '&redaktion=1', undefined, cookie)).body);
+  assert.deepEqual(secondEditorial.answers,second.answers);
+  assert.equal(secondEditorial.article,'');
+  assert.equal((await request(editorSave,{...second.answers,student:ids[1],article:'Zweiter Text',version:secondEditorial.version},cookie)).status,200);
   const otherEdit = { ...edit, student:ids[1], version:second.version };
   const blocked = await request('profiles', otherEdit);
   assert.equal(blocked.status,403);

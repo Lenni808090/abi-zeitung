@@ -58,24 +58,24 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
   }, [prompt, pending, onBack]);
   function submit(event) {
     event.preventDefault();
-    if (editor || !form.current || !base || busy || conflict) return;
+    if (!form.current || !base || busy || conflict) return;
     const payload = { ...Object.fromEntries(new FormData(form.current)), student:student.id, version:base.version };
     save(payload);
   }
   async function save(payload) {
     setBusy(true); setError(''); setNotice('');
     try {
-      payload.browserId ??= await getBrowserId();
-      const saved = await api('profiles', payload);
+      if (!editor) payload.browserId ??= await getBrowserId();
+      const saved = await api(editor ? 'profiles?redaktion=1' : 'profiles', payload);
       live.apply(saved); setDraft(null); setNotice('Steckbrief gespeichert.');
       setPending(null);
     } catch (e) {
-      if (e.status === 428) {
+      if (!editor && e.status === 428) {
         setPending(payload);
         onPrompt({ kind: 'confirm' });
         return;
       }
-      if (e.status === 403) {
+      if (!editor && e.status === 403) {
         setPending(null);
         onPrompt({ kind: 'blocked', message: e.message });
         return;
@@ -100,15 +100,15 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
     {base && <form ref={form} key={base.version ?? 'neu'}
       onSubmit={submit} onChange={() => { setDraft(base); setPending(null); setError(''); setNotice(''); }}>
-      <fieldset disabled={busy || editor} className="profile-fields">
+      <fieldset disabled={busy} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>
         <div className="fields">
           <BirthdayField value={base.answers.geburtstag} />
           <label className="town-field">Wohnort<input type="text" name="wohnort" maxLength={120} defaultValue={base.answers.wohnort} /></label>
-          <SeminarField initialValue={base.answers.w_seminar} />
-          <label>Leistungsfach *<select name="leistungsfach" required defaultValue={base.answers.leistungsfach ?? ''}>
-            <option value="" disabled>Bitte wählen</option>
+          <SeminarField initialValue={base.answers.w_seminar} required={!editor} />
+          <label>{editor ? 'Leistungsfach' : 'Leistungsfach *'}<select name="leistungsfach" required={!editor} defaultValue={base.answers.leistungsfach ?? ''}>
+            <option value="" disabled={!editor}>Bitte wählen</option>
             {subjects.map(s => <option key={s}>{s}</option>)}
           </select></label>
         </div>
@@ -121,15 +121,15 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
             : <input name={name} maxLength={limit} defaultValue={base.answers[name]} />}<small>Max. {limit} Zeichen</small></label>
         )}</div>
       </section>
+      {editor && <section className="chapter" aria-label="Redaktion">
+        <label>Abi-Text<textarea name="article" rows={6} maxLength={12000} defaultValue={base.article} /></label>
+      </section>}
       {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
         <button type="button" className="link" onClick={() => { setDraft(null); setError(''); }}>Gespeicherte Fassung übernehmen</button></p>}
-      {!editor && <div className="actions">{error && <span role="alert">{error}</span>}
+      <div className="actions">{error && <span role="alert">{error}</span>}
         <span role="status">{notice}</span>
-        <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : 'Steckbrief speichern'}</button></div>}
+        <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : 'Steckbrief senden'}</button></div>
       </fieldset>
     </form>}
-    {editor && base && <section className="chapter" aria-label="Redaktion">
-      <label>Abi-Text<textarea rows={6} value={base.article} readOnly placeholder="Kein Abi-Text hinterlegt" /></label>
-    </section>}
   </>;
 }

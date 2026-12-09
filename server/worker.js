@@ -20,7 +20,7 @@ function string(value, limit) {
   if (typeof value !== 'string' || value.length > limit) fail(400, 'Bitte prüfe deine Eingaben.');
   return value.trim();
 }
-function answers(body) {
+function answers(body, allowIncomplete = false) {
   const data = {};
   for (const [key, label, limit] of [...fields.questions, ['wohnort', 'Wohnort', 120], ['geburtstag', 'Geburtstag', 10]]) {
     if (typeof body[key] === 'string' && body[key].length > limit) fail(400, `${label}: maximal ${limit} Zeichen.`);
@@ -28,8 +28,16 @@ function answers(body) {
   }
   const day = data.geburtstag;
   if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day || day > new Date().toISOString().slice(0,10))) fail(400, 'Bitte prüfe deinen Geburtstag.');
-  if (!fields.seminars.includes(body.w_seminar) || !fields.subjects.includes(body.leistungsfach)) fail(400, 'Bitte wähle Seminar und Leistungsfach.');
-  return { ...data, w_seminar: body.w_seminar, leistungsfach: body.leistungsfach };
+  for (const [key, choices] of [['w_seminar', fields.seminars], ['leistungsfach', fields.subjects]]) {
+    const value = body[key] ?? '';
+    if (!choices.includes(value) && !(allowIncomplete && value === '')) fail(400, 'Bitte wähle Seminar und Leistungsfach.');
+    data[key] = value;
+  }
+  return data;
+}
+function profileVersion(encoded, article) {
+  if (encoded == null) return null;
+  return hash(article === undefined ? encoded : JSON.stringify([encoded, article]));
 }
 async function route(request, env) {
   const url = new URL(request.url);
@@ -65,15 +73,29 @@ async function route(request, env) {
     const columns = editorial ? 'p.answers, p.article' : 'p.answers';
     const row = await query('SELECT ' + columns + ' FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
     if (!row) fail(404, 'Dieser Name wurde nicht gefunden.');
-    const profile = row.answers
-      ? { answers: answers(JSON.parse(row.answers)), version: await hash(row.answers) }
-      : { answers: {}, version: null };
+    const profile = { answers: row.answers ? answers(JSON.parse(row.answers), true) : {},
+      version: await profileVersion(row.answers, row.article) };
     if (editorial) profile.article = row.article ?? '';
     return json(profile);
   }
   if (request.method === 'POST' && path === '/api/profiles') {
-    if (await loggedIn()) fail(403, 'Der Redaktionszugang dient zum Lesen. Zum Speichern melde dich ab.');
     const id = string(body.student, 36);
+    if (url.searchParams.get('redaktion') === '1') {
+      if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
+      const current = await query('SELECT p.answers, p.article FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
+      if (!current) fail(404, 'Dieser Name wurde nicht gefunden.');
+      const stale = 'Der Steckbrief oder der Abi-Text wurde inzwischen geändert.';
+      if (body.version !== await profileVersion(current.answers, current.article)) fail(409, stale);
+      const data = answers(body, true);
+      const encoded = JSON.stringify(data);
+      const article = string(body.article, 12000);
+      const write = current.answers === null
+        ? query('INSERT INTO profiles(student, answers, article) VALUES (?, ?, ?) ON CONFLICT(student) DO NOTHING', id, encoded, article)
+        : query('UPDATE profiles SET answers=?, article=?, revision=revision+1 WHERE student=? AND answers=? AND article=?', encoded, article, id, current.answers, current.article);
+      if (!(await write.run()).meta.changes) fail(409, stale);
+      return json({ answers:data, article, version:await profileVersion(encoded, article) }, current.answers === null ? 201 : 200);
+    }
+    if (await loggedIn()) fail(403, 'Bitte öffne den Steckbrief als Redaktion erneut.');
     const key = await browserKey(body.browserId);
     const current = await query(
       'SELECT p.answers, b.student AS bound_student FROM students s LEFT JOIN profiles p ON p.student=s.id LEFT JOIN browser_profiles b ON b.browser_key=? WHERE s.id=?',
