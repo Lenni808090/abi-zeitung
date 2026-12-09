@@ -13,6 +13,7 @@ body { margin: 0; }
 .mast-inner { align-items: center; flex-wrap: wrap; padding-block: 1rem; }
 .mast-credit { display: inline-block; margin-bottom: .45rem; padding: .2rem .55rem; background: var(--ink); color: white; font-size: .95rem; line-height: 1.4; }
 .mast-credit strong { font-weight: 750; white-space: nowrap; }
+.mast-brand { text-decoration: none; }
 a { color: inherit; }
 .wordmark { display: flex; align-items: center; gap: .55rem; text-decoration: none; font: bold 1.65rem Georgia, serif; letter-spacing: -.05em; }
 .wordmark i { width: .9rem; height: .9rem; background: repeating-conic-gradient(var(--ink) 0% 25%, transparent 0% 50%) 0 0 / .6rem .6rem; }

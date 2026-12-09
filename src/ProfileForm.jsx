@@ -9,57 +9,63 @@ import { getBrowserId } from './browserIdentity.js';
 import fields from './fields.json';
 const { subjects, questions } = fields;
 
-function ConfirmProfile({ name, onCancel, onConfirm }) {
+function ProfileDialog({ title, description, children, onCancel }) {
   const dialog = useRef(null);
   useEffect(() => {
     const element = dialog.current;
     element.showModal();
     return () => element.close();
   }, []);
-  return <dialog ref={dialog} onCancel={onCancel} aria-labelledby="confirm-title" aria-describedby="confirm-description">
-    <h2 id="confirm-title">Ist das dein Steckbrief?</h2>
-    <p id="confirm-description">Du speicherst für <strong>{name}</strong>. Danach kannst du mit diesem Browser nur diesen Steckbrief ändern.</p>
-    <div className="actions">
-      <button type="button" className="link" autoFocus onClick={onCancel}>Abbrechen</button>
-      <button type="button" onClick={onConfirm}>Ja, das bin ich. Speichern</button>
-    </div>
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); onCancel(); }} aria-labelledby="profile-dialog-title" aria-describedby="profile-dialog-description">
+    <div className="heading-row"><h2 id="profile-dialog-title">{title}</h2></div>
+    <p id="profile-dialog-description">{description}</p>
+    <div className="actions">{children}</div>
   </dialog>;
 }
 
-export default function ProfileForm({ onSave }) {
-  const [student,setStudent] = useState(null);
+export default function ProfileForm({ student, onSelect, onBack, onSave, prompt, onPrompt }) {
   return <>
     <h1>Steckbriefe</h1>
     <p className="intro">Du kannst alle Steckbriefe lesen. Wähle zum Speichern deinen eigenen Namen. Dein Browser merkt sich diese Auswahl beim ersten Speichern einer Änderung.</p>
-    <NameField selected={student} onSelect={setStudent} />
-    {student && <Profile key={student.id} student={student} onSave={onSave} />}
+    <NameField selected={student} onSelect={onSelect} onBack={onBack} />
+    {student && <Profile key={student.id} student={student} onSave={onSave} prompt={prompt} onPrompt={onPrompt} onBack={onBack} />}
   </>;
 }
 
-function Profile({ student, onSave }) {
+function Profile({ student, onSave, prompt, onPrompt, onBack }) {
   const live = useLiveData('steckbrief?student=' + encodeURIComponent(student.id));
   const [draft,setDraft] = useState(null);
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const [pending,setPending] = useState(null);
+  const form = useRef(null);
   const base = draft ?? live.data;
   const conflict = draft && live.data && draft.version !== live.data.version;
   async function submit(event) {
     event.preventDefault();
-    if (!base || busy || conflict || pending) return;
-    await save({ ...Object.fromEntries(new FormData(event.currentTarget)), student:student.id, version:base.version });
+    await save(false);
   }
-  async function save(data) {
+  async function save(confirmed) {
+    if (!form.current || !base || busy || conflict) return;
+    if (!form.current.checkValidity()) {
+      setError('Bitte prüfe die Pflichtfelder im Steckbrief.');
+      return;
+    }
+    const payload = { ...Object.fromEntries(new FormData(form.current)), student:student.id, version:base.version };
+    if (confirmed) payload.confirmedStudent = student.id;
     setBusy(true); setError(''); setNotice('');
-    const payload = { ...data };
     try {
-      payload.browserId ??= await getBrowserId();
+      payload.browserId = await getBrowserId();
       const saved = await api('profiles', payload);
       live.apply(saved); setDraft(null); setNotice('Steckbrief gespeichert.'); onSave();
+      if (confirmed) onBack();
     } catch (e) {
       if (e.status === 428) {
-        setPending(payload);
+        onPrompt({ kind: 'confirm' });
+        return;
+      }
+      if (e.status === 403) {
+        onPrompt({ kind: 'blocked', message: e.message });
         return;
       }
       setError(e.message);
@@ -67,14 +73,18 @@ function Profile({ student, onSave }) {
     } finally { setBusy(false); }
   }
   return <>
-    {pending && <ConfirmProfile name={student.name} onCancel={() => setPending(null)} onConfirm={() => {
-      const confirmed = { ...pending, confirmedStudent:pending.student };
-      setPending(null);
-      save(confirmed);
-    }} />}
+    {prompt?.kind === 'confirm' && <ProfileDialog title="Ist das dein Steckbrief?" onCancel={onBack}
+      description={<>Du speicherst für <strong>{student.name}</strong>. Danach kannst du mit diesem Browser nur diesen Steckbrief ändern.</>}>
+      {(error || conflict) && <span role="alert">{error || 'Es gibt eine neuere Fassung.'}</span>}
+      <button type="button" className="link" autoFocus onClick={onBack}>Abbrechen</button>
+      <button type="button" disabled={!base || busy || !!conflict} onClick={() => save(true)}>Ja, das bin ich. Speichern</button>
+    </ProfileDialog>}
+    {prompt?.kind === 'blocked' && <ProfileDialog title="Speichern gesperrt" description={prompt.message} onCancel={onBack}>
+      <button type="button" autoFocus onClick={onBack}>Verstanden</button>
+    </ProfileDialog>}
     {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
     {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
-    {base && <form key={base.version ?? 'neu'} onSubmit={submit} onChange={() => { setDraft(base); setError(''); setNotice(''); }}>
+    {base && <form ref={form} key={base.version ?? 'neu'} onSubmit={submit} onChange={() => { setDraft(base); setError(''); setNotice(''); }}>
       <fieldset disabled={busy} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>

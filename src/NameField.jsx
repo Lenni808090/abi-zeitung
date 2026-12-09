@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 
-export default function NameField({ selected, onSelect }) {
+export default function NameField({ selected, onSelect, onBack }) {
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState([]);
   const [message, setMessage] = useState('');
@@ -24,7 +24,7 @@ export default function NameField({ selected, onSelect }) {
   return <section className="chapter name-search">
     <h2>Dein Name</h2>
     {selected ? <div className="selected-name"><strong>{selected.name}</strong>
-      <button type="button" className="link" onClick={() => { onSelect(null); setQuery(''); setMatches([]); setMessage(''); }}>Name ändern</button></div>
+      <button type="button" className="link" onClick={onBack}><span aria-hidden="true">← </span>Zur Namenssuche</button></div>
       : <><label>Vor- oder Nachname<input type="search" autoComplete="off" maxLength={120} value={query} placeholder="Mindestens zwei Buchstaben" onChange={event => {
         setQuery(event.target.value); setMatches([]); setMessage('');
       }} /></label>
