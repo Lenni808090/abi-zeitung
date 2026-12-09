@@ -37,7 +37,6 @@ async function checkOnline(password, expectedName) {
   const call = (path, options) => fetch(origin + path, { ...options, signal:AbortSignal.timeout(10000) });
   const landing = await call('/');
   if (!landing.ok || !(await landing.text()).includes('Abizeitung')) throw Error('Startseite noch nicht verfügbar.');
-  if ((await call('/api/profiles')).status !== 401) throw Error('Zugriffsschutz konnte nicht bestätigt werden.');
   const login = await call('/api/login', { method:'POST', headers, body:JSON.stringify({password}) });
   if (!login.ok) throw Error('Online-Anmeldung konnte nicht bestätigt werden.');
   const cookie = login.headers.get('set-cookie')?.split(';')[0];
@@ -46,7 +45,12 @@ async function checkOnline(password, expectedName) {
     const session = await call('/api/session', { headers:{cookie} });
     if (!(await session.json()).editor) throw Error('Sitzung ist nicht gültig.');
     const search = await call('/api/names?q=' + encodeURIComponent(expectedName));
-    if (!search.ok || !(await search.json()).some(row => row.name === expectedName)) throw Error('Namenssuche noch nicht verfügbar.');
+    const student = search.ok && (await search.json()).find(row => row.name === expectedName);
+    if (!student) throw Error('Namenssuche noch nicht verfügbar.');
+    const profilePath = '/api/steckbrief?student=' + encodeURIComponent(student.id) + '&redaktion=1';
+    if ((await call(profilePath)).status !== 401) throw Error('Der Zugriffsschutz für Abi-Texte konnte nicht bestätigt werden.');
+    const profile = await call(profilePath, { headers:{cookie} });
+    if (!profile.ok || typeof (await profile.json()).article !== 'string') throw Error('Abi-Text für die Redaktion nicht verfügbar.');
   } finally {
     await call('/api/logout', {method:'POST',headers:{...headers,cookie},body:'{}'});
   }

@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 
 test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'abi-test-'));
@@ -34,11 +35,13 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const matches = JSON.parse((await request('names?q=test')).body);
   assert.equal(matches.length,8);
   assert.deepEqual(Object.keys(matches[0]),['id','name']);
-  assert.equal((await request('profiles')).status,401);
+  assert.equal((await request('profiles')).status,404);
   assert.equal((await request('login',{password:'falsch'})).status,401);
   const form = { w_seminar:'Sport - Trainingslehre',leistungsfach:'Sport' };
   const publicPath = 'steckbrief?student=' + ids[0];
+  const editorialPath = publicPath + '&redaktion=1';
   assert.deepEqual(JSON.parse((await request(publicPath)).body), { answers:{}, version:null });
+  assert.equal((await request(editorialPath)).status,401);
   const browsers = ids.map(() => crypto.randomUUID());
   assert.equal((await request('profiles',{student:ids[0],...form})).status,400);
   const first = { student:ids[0], ...form, browserId:browsers[0] };
@@ -52,13 +55,19 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal(login.status,200);
   assert.match(login.headers['set-cookie'],/HttpOnly.*Secure.*Max-Age/);
   const cookie = login.headers['set-cookie'].split(';')[0];
-  const entry = { student:ids[0],revision:0,assignee:'Testredaktion',article:'Unser Testtext',finished:true };
-  assert.equal((await request('editorial',entry)).status,401);
-  assert.equal((await request('editorial',entry,cookie)).status,200);
-  assert.equal((await request('editorial',entry,cookie)).status,409);
+  const article = 'Unser Testtext';
+  const db = new DatabaseSync(join(cwd, 'daten/abi.sqlite'));
+  try {
+    db.prepare('UPDATE profiles SET article=? WHERE student=?').run(article, ids[0]);
+  } finally { db.close(); }
+  assert.equal((await request('profiles', undefined, cookie)).status,404);
+  assert.equal((await request('editorial',{student:ids[0],revision:0,assignee:'',article:'Neuer Text',finished:true},cookie)).status,404);
+  assert.equal(JSON.parse((await request(editorialPath, undefined, cookie)).body).article,article);
   const before = JSON.parse((await request(publicPath)).body);
   assert.deepEqual(Object.keys(before).sort(), ['answers','version']);
   const edit = { student:ids[0], browserId:browsers[0], ...form, version:before.version, lebensmotto:'Neue Fassung' };
+  assert.equal((await request('profiles',edit,cookie)).status,403);
+  assert.deepEqual(JSON.parse((await request(publicPath)).body), before);
   for (const invalid of [{lebensmotto:'a'.repeat(301)}, {geburtstag:'2026-02-31'}, {leistungsfach:'Unbekannt'}]) {
     assert.equal((await request('profiles',{...edit,...invalid})).status,400);
     assert.deepEqual(JSON.parse((await request(publicPath)).body), before);
@@ -70,10 +79,11 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.notEqual(saved.version,before.version);
   const secondPath = 'steckbrief?student=' + ids[1];
   const second = JSON.parse((await request(secondPath)).body);
+  assert.deepEqual(JSON.parse((await request(secondPath + '&redaktion=1', undefined, cookie)).body), {...second, article:''});
   const otherEdit = { ...edit, student:ids[1], version:second.version };
   const blocked = await request('profiles', otherEdit);
   assert.equal(blocked.status,403);
-  assert.equal(JSON.parse(blocked.body).error,'Nö, so wird das nichts. Bleib schön bei deinem.');
+  assert.equal(JSON.parse(blocked.body).error,'Netter Versuch. Du kannst nur deinen eigenen Steckbrief ändern.');
   assert.deepEqual(JSON.parse((await request(secondPath)).body),second);
 
   const unbound = crypto.randomUUID();
@@ -92,9 +102,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   }));
   assert.deepEqual(firstSaves.map(r=>r.status).sort(),[200,403]);
   await cleanup(); child = start();
-  const profiles = JSON.parse((await request('profiles',undefined,cookie)).body);
-  assert.equal(profiles.length,100);
-  assert.equal(profiles.find(p => p.student === ids[0]).article,entry.article);
+  assert.equal(JSON.parse((await request(editorialPath,undefined,cookie)).body).article,article);
   const reopened = JSON.parse((await request(publicPath)).body);
   assert.equal(reopened.answers.lebensmotto,saved.answers.lebensmotto);
   assert.equal(reopened.version,saved.version);
@@ -102,5 +110,5 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request('profiles',{...edit,version:reopened.version,lebensmotto:'Weiterbearbeitet'})).status,200);
   for (const key of ['article','assignee','finished','revision']) assert.ok(!(key in reopened.answers));
   assert.equal((await request('logout',{},cookie)).status,200);
-  assert.equal((await request('profiles',undefined,cookie)).status,401);
+  assert.equal((await request(editorialPath,undefined,cookie)).status,401);
 });

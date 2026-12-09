@@ -7,7 +7,7 @@ class Problem extends Error {
 const fail = (status, message) => { throw new Problem(status, message); };
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
-const otherProfileMessage = 'Nö, so wird das nichts. Bleib schön bei deinem.';
+const otherProfileMessage = 'Netter Versuch. Du kannst nur deinen eigenen Steckbrief ändern.';
 
 async function browserKey(id) {
   if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
@@ -59,11 +59,19 @@ async function route(request, env) {
   }
   if (request.method === 'GET' && path === '/api/steckbrief') {
     const id = string(url.searchParams.get('student') ?? '', 36);
-    const row = await query('SELECT p.answers FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
+    const editorial = url.searchParams.get('redaktion') === '1';
+    if (editorial && !await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
+    const columns = editorial ? 'p.answers, p.article' : 'p.answers';
+    const row = await query('SELECT ' + columns + ' FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
     if (!row) fail(404, 'Dieser Name wurde nicht gefunden.');
-    return json(row.answers ? { answers: answers(JSON.parse(row.answers)), version: await hash(row.answers) } : { answers: {}, version: null });
+    const profile = row.answers
+      ? { answers: answers(JSON.parse(row.answers)), version: await hash(row.answers) }
+      : { answers: {}, version: null };
+    if (editorial) profile.article = row.article ?? '';
+    return json(profile);
   }
   if (request.method === 'POST' && path === '/api/profiles') {
+    if (await loggedIn()) fail(403, 'Der Redaktionszugang dient zum Lesen. Zum Speichern melde dich ab.');
     const id = string(body.student, 36);
     const key = await browserKey(body.browserId);
     const current = await query(
@@ -119,19 +127,6 @@ async function route(request, env) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (path === '/api/session' && request.method === 'GET') return json({ editor: await loggedIn() });
-  if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
-  if (path === '/api/profiles' && request.method === 'GET') {
-    const { results } = await query('SELECT p.*, s.name FROM profiles p JOIN students s ON s.id=p.student ORDER BY submitted DESC,s.name').all();
-    return json(results.map(({ answers, ...row }) => ({ ...row, ...JSON.parse(answers) })));
-  }
-  if (path === '/api/editorial' && request.method === 'POST') {
-    const article = string(body.article, 12000);
-    if (body.finished && !article) fail(400, 'Für einen fertigen Beitrag fehlt der Redaktionstext.');
-    if (!Number.isSafeInteger(body.revision) || typeof body.finished !== 'boolean') fail(400, 'Ungültiger Entwurf.');
-    const result = await query('UPDATE profiles SET article=?, assignee=?, finished=?, revision=revision+1 WHERE student=? AND revision=?', article, string(body.assignee,120), Number(body.finished), string(body.student,36), body.revision).run();
-    if (!result.meta.changes) fail(409, 'Der Beitrag wurde zwischenzeitlich geändert. Kopiere deinen Text und öffne den Beitrag erneut.');
-    return json({ revision: body.revision + 1 });
-  }
   fail(404, 'Unbekannte Anfrage.');
 }
 export default { async fetch(request, env) {

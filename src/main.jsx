@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProfileForm from './ProfileForm.jsx';
-import { Inbox, Login } from './Redaktion.jsx';
+import { Login } from './Redaktion.jsx';
 import { api } from './api.js';
 import './style.css';
 
@@ -17,7 +17,9 @@ function App() {
   const dialog = useRef(null);
   const [editor, setEditor] = useState(false);
   const [{ student, opened, prompt }, setView] = useState(currentView);
-  const [version, setVersion] = useState(0);
+  const [sessionError, setSessionError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
+  const loginOpen = opened && !editor;
   useEffect(() => {
     const restore = () => setView(currentView());
     window.addEventListener('popstate', restore);
@@ -29,9 +31,10 @@ function App() {
   }, []);
   useEffect(() => {
     const element = dialog.current;
-    if (opened && !element.open) element.showModal();
-    if (!opened && element.open) element.close();
-  }, [opened]);
+    if (loginOpen && !element.open) element.showModal();
+    if (!loginOpen && element.open) element.close();
+    if (opened && editor) closeRedaktion();
+  }, [loginOpen, opened, editor]);
   useEffect(() => {
     let active = true;
     api('session').then(data => { if (active) setEditor(data.editor); }).catch(() => {});
@@ -56,7 +59,7 @@ function App() {
       window.history.back();
     }
   }
-  function closeNewsroom() {
+  function closeRedaktion() {
     if (window.history.state?.opened) {
       window.history.back();
     } else {
@@ -67,20 +70,37 @@ function App() {
       setView(currentView());
     }
   }
+  async function logout() {
+    setLoggingOut(true);
+    setSessionError('');
+    try {
+      await api('logout', {});
+      setEditor(false);
+    } catch (error) {
+      setSessionError(error.message);
+    } finally {
+      setLoggingOut(false);
+    }
+  }
   return <>
     <header className="masthead"><div className="mast-inner">
       <a className="mast-brand" href="/" aria-label="Abizeitung – zur Startseite">
         <span className="mast-credit">brought to you by <strong>Leonard Inc.</strong></span>
         <span className="wordmark"><i aria-hidden="true" />Abizeitung</span>
       </a>
-      <button type="button" aria-haspopup="dialog" onClick={() => navigate(student, true)}>{editor ? 'Posteingang öffnen' : 'Redaktion'}</button>
+      {editor
+        ? <button type="button" onClick={logout} disabled={loggingOut}>Abmelden</button>
+        : <button type="button" aria-haspopup="dialog" onClick={() => navigate(student, true)}>Redaktion</button>}
     </div></header>
-    <main id="steckbrief"><ProfileForm student={student} onSelect={navigate} prompt={prompt}
-      onPrompt={showProfilePrompt} onBack={goBack} onSave={() => setVersion(v => v + 1)} /></main>
-    <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeNewsroom(); }} aria-labelledby="dialog-title" className={editor ? 'editor-window' : ''}>
-      {opened && <><div className="heading-row"><h2 id="dialog-title">{editor ? 'Redaktion' : 'Redaktionszugang'}</h2>
-        <button type="button" className="link" onClick={closeNewsroom}>Schließen</button></div>
-        {editor ? <Inbox version={version} onLogout={() => setEditor(false)} /> : <Login onLogin={() => setEditor(true)} />}</>}
+    <main id="steckbrief">
+      {editor && sessionError && <p role="alert">{sessionError}</p>}
+      <ProfileForm student={student} editor={editor} onSelect={navigate} prompt={prompt}
+        onPrompt={showProfilePrompt} onBack={goBack} onSessionExpired={() => setEditor(false)} />
+    </main>
+    <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeRedaktion(); }} aria-labelledby="dialog-title">
+      {loginOpen && <><div className="heading-row"><h2 id="dialog-title">Redaktionszugang</h2>
+        <button type="button" className="link" onClick={closeRedaktion}>Schließen</button></div>
+        <Login onLogin={() => setEditor(true)} /></>}
     </dialog>
   </>;
 }

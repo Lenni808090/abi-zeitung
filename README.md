@@ -1,6 +1,6 @@
 # Abizeitung
 
-Eine gemeinsame Seite für den Jahrgang. Über die Namenssuche kann jeder mit dem Link alle Steckbriefe lesen. Beim ersten erfolgreichen Speichern einer Änderung bindet der Server die zufällig erzeugte Browserkennung an den gewählten Schüler. Weitere Änderungen dieses Browsers sind nur für diesen Steckbrief möglich. Die Kennung liegt in IndexedDB und gilt über Tabs und Browserneustarts hinweg, solange die Website-Daten erhalten bleiben. Beim Speichern prüft der Server die Feldgrenzen. Geöffnete Ansichten prüfen alle acht Sekunden und beim Zurückkehren auf Änderungen. Bei gleichzeitig bearbeiteten Fassungen bleiben eigene Eingaben bis zur Konfliktauflösung im Formular. Die Redaktion öffnet den Posteingang über den Knopf oben rechts. Dort kann sie Beiträge zuweisen und Abi-Texte als Entwurf speichern oder als fertig markieren. Passwort und Sitzungen werden im Backend geprüft. Eine Namensauswahl allein bestätigt die Identität eines Schülers nicht.
+Eine gemeinsame Seite für den Jahrgang. Über die Namenssuche kann jeder mit dem Link alle Steckbriefe lesen. Beim ersten erfolgreichen Speichern einer Änderung bindet der Server die zufällig erzeugte Browserkennung an den gewählten Schüler. Weitere Änderungen dieses Browsers sind nur für diesen Steckbrief möglich. Die Kennung liegt in IndexedDB und gilt über Tabs und Browserneustarts hinweg, solange die Website-Daten erhalten bleiben. Beim Speichern prüft der Server die Feldgrenzen. Geöffnete Ansichten prüfen alle acht Sekunden und beim Zurückkehren auf Änderungen. Bei gleichzeitig bearbeiteten Fassungen bleiben eigene Eingaben bis zur Konfliktauflösung im Formular. Nach der Anmeldung kann die Redaktion jeden Steckbrief über die Namenssuche öffnen und den vorhandenen Abi-Text lesen. Der Redaktionszugang hat Leserechte. Passwort und Sitzungen werden im Backend geprüft. Eine Namensauswahl allein bestätigt die Identität eines Schülers nicht.
 
 ## Lokal ausprobieren
 
@@ -27,7 +27,7 @@ Das Projekt `abi-zeitung` verwendet Cloudflare Pages und die bereits erstellte D
 npm run online
 ```
 
-Die Cloudflare-Anmeldung im Browser bestätigen. Der Befehl baut die Website, importiert die freigegebenen Namen, richtet das geheime Redaktionspasswort ein und veröffentlicht das Frontend samt API. Er prüft anschließend die Startseite, die öffentliche Namenssuche, die Redaktionsanmeldung und den Schutz des Posteingangs. Erst bei erfolgreicher Prüfung erscheint die Meldung **Online geprüft**.
+Die Cloudflare-Anmeldung im Browser bestätigen. Der Befehl baut die Website, importiert die freigegebenen Namen, richtet das geheime Redaktionspasswort ein und veröffentlicht das Frontend samt API. Er prüft anschließend die Startseite, die öffentliche Namenssuche, die Redaktionsanmeldung und den Zugriffsschutz für Abi-Texte. Erst bei erfolgreicher Prüfung erscheint die Meldung **Online geprüft**.
 
 Die Produktionsadresse ist https://abi-zeitung.pages.dev. Das zufällig erzeugte Passwort steht lokal in `daten/redaktion-online.txt`. Vor einer erneuten Veröffentlichung diese Datei aufbewahren. Weitere Veröffentlichungen mit derselben Namensliste behalten die Steckbriefe und Redaktionsentwürfe.
 
