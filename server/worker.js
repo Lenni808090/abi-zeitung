@@ -1,5 +1,6 @@
 import fields from '../src/fields.json' with { type: 'json' };
 import { normalize } from './normalize.js';
+import { readPhoto } from './photos.js';
 
 class Problem extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -49,6 +50,48 @@ async function route(request, env) {
   const sessionKey = token && await hash(token);
   const loggedIn = async () => !!(sessionKey && await query('SELECT 1 FROM sessions WHERE token=? AND expires>?', sessionKey, now).first());
   const cookie = (value, age) => 'abi_session=' + value + '; Path=/; HttpOnly; SameSite=Strict' + (url.protocol === 'https:' ? '; Secure' : '') + (age === undefined ? '' : '; Max-Age=' + age);
+  if (path === '/api/photo' && ['GET', 'POST'].includes(request.method)) {
+    const id = string(url.searchParams.get('student') ?? '', 36);
+    const kind = url.searchParams.get('kind');
+    if (kind !== 'childhood' && kind !== 'editorial') fail(400, 'Unbekannter Fototyp.');
+    if (kind === 'editorial' && !await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
+    if (request.method === 'GET') {
+      const photo = await query('SELECT image FROM photos WHERE student=? AND kind=?', id, kind).first();
+      if (!photo) fail(404, 'Für diesen Steckbrief gibt es noch kein Foto.');
+      return new Response(Uint8Array.from(photo.image), { headers: {
+        'content-type': 'image/jpeg', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin'
+      } });
+    }
+
+    if (request.headers.get('origin') !== url.origin) fail(403, 'Anfrage von anderer Website abgelehnt.');
+    const student = await query('SELECT id FROM students WHERE id=?', id).first();
+    if (!student) fail(404, 'Dieser Name wurde nicht gefunden.');
+    let key;
+    if (kind === 'childhood') {
+      if (await loggedIn()) fail(403, 'Das Kindheitsfoto wird über den öffentlichen Steckbrief hochgeladen.');
+      key = await browserKey(request.headers.get('x-browser-id'));
+      const owner = await query('SELECT student FROM browser_profiles WHERE browser_key=?', key).first();
+      if (owner && owner.student !== id) fail(403, otherProfileMessage);
+      if (!owner && request.headers.get('x-confirmed-student') !== id) {
+        fail(428, 'Bitte bestätige zuerst, dass dies dein eigener Steckbrief ist.');
+      }
+    }
+    const image = await readPhoto(request, kind, fail);
+    const version = crypto.randomUUID();
+    const update = ' ON CONFLICT(student, kind) DO UPDATE SET image=excluded.image, version=excluded.version';
+    if (kind === 'editorial') {
+      await query('INSERT INTO photos VALUES (?, ?, ?, ?)' + update, id, kind, image, version).run();
+    } else {
+      const claim = query('INSERT INTO browser_profiles VALUES (?, ?) ON CONFLICT(browser_key) DO NOTHING', key, id);
+      const write = query(`INSERT INTO photos SELECT ?, ?, ?, ? WHERE
+        EXISTS (SELECT 1 FROM browser_profiles WHERE browser_key=? AND student=?)` + update,
+      id, kind, image, version, key, id);
+      const [, result] = await env.DB.batch([claim, write]);
+      if (!result.meta.changes) fail(403, otherProfileMessage);
+    }
+    return json({ version });
+  }
   let body;
   if (request.method !== 'GET') {
     if (request.headers.get('origin') !== url.origin) fail(403, 'Anfrage von anderer Website abgelehnt.');
@@ -76,6 +119,9 @@ async function route(request, env) {
     const profile = { answers: row.answers ? answers(JSON.parse(row.answers), true) : {},
       version: await profileVersion(row.answers, row.article) };
     if (editorial) profile.article = row.article ?? '';
+    const photos = await query('SELECT kind, version FROM photos WHERE student=?' +
+      (editorial ? '' : " AND kind='childhood'"), id).all();
+    if (photos.results.length) profile.photos = Object.fromEntries(photos.results.map(({kind, version}) => [kind, version]));
     return json(profile);
   }
   if (request.method === 'POST' && path === '/api/profiles') {

@@ -3,6 +3,7 @@ import SeminarField from './SeminarField.jsx';
 import BirthdayField from './BirthdayField.jsx';
 
 import NameField from './NameField.jsx';
+import PhotoSection from './PhotoSection.jsx';
 import { api } from './api.js';
 import { useLiveData } from './useLiveData.js';
 import { getBrowserId } from './browserIdentity.js';
@@ -67,7 +68,8 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     try {
       if (!editor) payload.browserId ??= await getBrowserId();
       const saved = await api(editor ? 'profiles?redaktion=1' : 'profiles', payload);
-      live.apply(saved); setDraft(null); setNotice('Steckbrief gespeichert.');
+      live.apply({ ...saved, photos: live.data?.photos }); setDraft(null); setNotice('Steckbrief gespeichert.');
+      live.refresh();
       setPending(null);
     } catch (e) {
       if (!editor && e.status === 428) {
@@ -98,6 +100,8 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     </ProfileDialog>}
     {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
     {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
+    {base && <PhotoSection student={student} editor={editor} photos={live.data?.photos} refresh={live.refresh}
+      onBlocked={message => onPrompt({ kind: 'blocked', message })} onSessionExpired={onSessionExpired} />}
     {base && <form ref={form} key={base.version ?? 'neu'}
       onSubmit={submit} onChange={() => { setDraft(base); setPending(null); setError(''); setNotice(''); }}>
       <fieldset disabled={busy} className="profile-fields">

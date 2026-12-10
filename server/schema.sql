@@ -14,3 +14,10 @@ CREATE INDEX IF NOT EXISTS attempts_expiry ON attempts(until);
 CREATE TABLE IF NOT EXISTS browser_profiles (
   browser_key TEXT PRIMARY KEY, student TEXT NOT NULL REFERENCES students(id)
 );
+CREATE TABLE IF NOT EXISTS photos (
+  student TEXT NOT NULL REFERENCES students(id),
+  kind TEXT NOT NULL CHECK (kind IN ('childhood', 'editorial')),
+  image BLOB NOT NULL CHECK (length(image) BETWEEN 1 AND 1800000),
+  version TEXT NOT NULL,
+  PRIMARY KEY (student, kind)
+);

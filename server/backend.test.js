@@ -6,6 +6,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
+import { maxPhotoBytes } from '../src/photoSettings.js';
+
+const childhoodPhoto = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAFAAQBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z', 'base64');
+const editorialPhoto = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAEAAMBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z', 'base64');
 
 test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'abi-test-'));
@@ -16,23 +20,27 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   copyFileSync('server/schema.sql', join(cwd,'server/schema.sql'));
   const ids = Array.from({length:100}, () => crypto.randomUUID());
   const hyphenatedName = {id:crypto.randomUUID(), name:'Testname Schulz-Meier'};
+  const photoStudent = crypto.randomUUID();
   const roster = ids.map((id,i) => `INSERT OR IGNORE INTO students VALUES ('${id}','Test ${i}','test ${i}');`);
   roster.push(`INSERT OR IGNORE INTO students VALUES ('${hyphenatedName.id}','${hyphenatedName.name}','testname schulz-meier');`);
+  roster.push(`INSERT OR IGNORE INTO students VALUES ('${photoStudent}','Fototest','fototest');`);
   writeFileSync(join(cwd,'daten/namen.sql'), roster.join('\n'));
   writeFileSync(join(cwd,'daten/redaktion-passwort.txt'),'test-pass');
   const pending = new Map();
   function start() {
-    const child = fork(resolve('server/local.js'), [], { cwd, execArgv:[] });
+    const child = fork(resolve('server/local.js'), [], { cwd, execArgv:[], serialization:'advanced' });
     child.on('message', response => { pending.get(response.id)(response); pending.delete(response.id); });
     return child;
   }
   let child = start();
-  function request(path, body, cookie='') {
+  function request(path, body, cookie='', headers={}) {
     const id = crypto.randomUUID();
+    const binary = Buffer.isBuffer(body);
     return new Promise(ok => {
       pending.set(id,ok);
       child.send({id, url:'https://test.invalid/api/'+path, method:body ? 'POST' : 'GET',
-        headers:{origin:'https://test.invalid','content-type':'application/json', cookie}, body:JSON.stringify(body)});
+        headers:{origin:'https://test.invalid','content-type':binary ? 'image/jpeg' : 'application/json', cookie, ...headers},
+        body:binary ? body : JSON.stringify(body)});
     });
   }
   const matches = JSON.parse((await request('names?q=test')).body);
@@ -137,6 +145,40 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request('profiles',otherEdit)).status,403);
   assert.equal((await request('profiles',{...edit,version:reopened.version,lebensmotto:'Weiterbearbeitet'})).status,200);
   for (const key of ['article','assignee','finished','revision']) assert.ok(!(key in reopened.answers));
+
+  const childPhotoPath = 'photo?kind=childhood&student=' + photoStudent;
+  const editorPhotoPath = 'photo?kind=editorial&student=' + photoStudent;
+  const photoProfilePath = 'steckbrief?student=' + photoStudent;
+  const owner = { 'x-browser-id':crypto.randomUUID() };
+  const confirmed = { ...owner, 'x-confirmed-student':photoStudent };
+  assert.equal((await request(childPhotoPath)).status,404);
+  assert.equal((await request(childPhotoPath, childhoodPhoto, '', owner)).status,428);
+  assert.equal((await request(childPhotoPath, editorialPhoto, '', confirmed)).status,400);
+  assert.equal((await request(childPhotoPath, Buffer.alloc(maxPhotoBytes + 1), '', confirmed)).status,413);
+  assert.equal((await request(childPhotoPath, childhoodPhoto, '', { ...confirmed, origin:'https://other.invalid' })).status,403);
+  assert.equal((await request(childPhotoPath, childhoodPhoto, '', confirmed)).status,200);
+  assert.equal((await request('photo?kind=childhood&student=' + ids[0], childhoodPhoto, '', owner)).status,403);
+  assert.equal((await request('profiles',{student:photoStudent,...form,browserId:owner['x-browser-id']})).status,201);
+  const childImage = await request(childPhotoPath);
+  assert.equal(childImage.headers['content-type'],'image/jpeg');
+  assert.deepEqual(childImage.body, childhoodPhoto);
+  assert.equal((await request(editorPhotoPath, editorialPhoto)).status,401);
+  assert.equal((await request(editorPhotoPath, editorialPhoto, cookie)).status,200);
+  assert.equal((await request(editorPhotoPath)).status,401);
+  const editorImage = await request(editorPhotoPath,undefined,cookie);
+  assert.equal(editorImage.headers['cache-control'],'no-store');
+  assert.deepEqual(editorImage.body, editorialPhoto);
+  assert.deepEqual(Object.keys(JSON.parse((await request(photoProfilePath)).body).photos), ['childhood']);
+  assert.deepEqual(Object.keys(JSON.parse((await request(photoProfilePath + '&redaktion=1',undefined,cookie)).body).photos).sort(),
+    ['childhood','editorial']);
+  const oldVersion = JSON.parse((await request(photoProfilePath)).body).photos.childhood;
+  assert.equal((await request(childPhotoPath, childhoodPhoto, '', owner)).status,200);
+  const newVersion = JSON.parse((await request(photoProfilePath)).body).photos.childhood;
+  assert.notEqual(newVersion, oldVersion);
+  await cleanup(); child = start();
+  assert.deepEqual((await request(childPhotoPath)).body, childhoodPhoto);
+  assert.deepEqual((await request(editorPhotoPath,undefined,cookie)).body, editorialPhoto);
   assert.equal((await request('logout',{},cookie)).status,200);
   assert.equal((await request(editorialPath,undefined,cookie)).status,401);
+  assert.equal((await request(editorPhotoPath,undefined,cookie)).status,401);
 });

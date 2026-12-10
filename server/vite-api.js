@@ -1,6 +1,7 @@
 import { execFileSync, fork } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { maxPhotoBytes } from '../src/photoSettings.js';
 
 function sqliteNode() {
   const commands = [process.execPath];
@@ -24,7 +25,9 @@ function attach(server) {
   let sequence = 0;
   const pending = new Map();
   function start() {
-    const processHandle = fork(resolve('server/local.js'), [], { execPath: sqliteNode(), stdio: ['ignore','inherit','inherit','ipc'] });
+    const processHandle = fork(resolve('server/local.js'), [], {
+      execPath: sqliteNode(), stdio: ['ignore','inherit','inherit','ipc'], serialization: 'advanced'
+    });
     processHandle.on('message', ({ id, status, headers, body }) => {
       pending.get(id)?.writeHead(status, headers).end(body);
       pending.delete(id);
@@ -44,17 +47,23 @@ function attach(server) {
     if (!req.url.startsWith('/api/')) return next();
     let id;
     try {
+      const photo = req.method === 'POST' && req.url.split('?')[0] === '/api/photo';
+      const limit = photo ? maxPhotoBytes : 65536;
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 65536) { res.writeHead(413).end(); return; }
+        if (size > limit) {
+          res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Die Datei oder Eingabe ist zu groß.' }));
+          return;
+        }
         chunks.push(chunk);
       }
       child ??= start();
       id = ++sequence;
       pending.set(id, res);
-      child.send({ id, url:'http://' + req.headers.host + req.url, method:req.method, headers:req.headers, body:Buffer.concat(chunks).toString('utf8') });
+      const body = Buffer.concat(chunks);
+      child.send({ id, url:'http://' + req.headers.host + req.url, method:req.method, headers:req.headers, body:photo ? body : body.toString('utf8') });
     } catch (error) {
       console.error(error.message);
       pending.delete(id);

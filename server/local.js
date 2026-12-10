@@ -37,7 +37,9 @@ process.on('message', async ({ id, url, method, headers, body }) => {
   try {
     const request = new Request(url, { method, headers, body: method === 'GET' || method === 'HEAD' ? undefined : body });
     const response = await worker.fetch(request, localEnv);
-    process.send({ id, status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+    const payload = response.headers.get('content-type') === 'image/jpeg'
+      ? Buffer.from(await response.arrayBuffer()) : await response.text();
+    process.send({ id, status: response.status, headers: Object.fromEntries(response.headers), body: payload });
   } catch {
     process.send({ id, status: 500, headers: {}, body: '{}' });
   }

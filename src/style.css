@@ -56,6 +56,71 @@ dialog .heading-row { align-items: center; margin-bottom: 1rem; }
 dialog .heading-row h2 { font-size: 1.8rem; }
 .blocked-dialog { --ink: #9d292c; background: #fff1ef; }
 .blocked-dialog h2 { color: var(--ink); }
+.photo-slot h3 { margin: 0 0 .6rem; font-size: 1rem; }
+.photo-slot p { margin: 0 0 .7rem; color: #485052; }
+.photo-thumbnail {
+  display: block;
+  width: min(100%, 10rem);
+  margin-bottom: .75rem;
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+}
+.photo-thumbnail img { display: block; width: 100%; height: auto; }
+html:has(.photo-dialog[open]) { overflow: hidden; }
+.photo-dialog { width: min(38rem, calc(100% - 2rem)); max-height: calc(100dvh - 1rem); }
+.photo-dialog .heading-row h2 { margin: 0; font-size: clamp(1.25rem, 4.5vw, 1.8rem); }
+.photo-view {
+  display: block;
+  width: 100%;
+  height: min(66dvh, 34rem);
+  min-height: 0;
+  object-fit: contain;
+  background: #1b1e23;
+  color: white;
+}
+.crop-stage {
+  container-type: size;
+  position: relative;
+  height: clamp(9rem, 52dvh, 28rem);
+  background: #1b1e23;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.crop-stage:active { cursor: grabbing; }
+.crop-stage:focus-visible { outline: 3px solid #427ac1; outline-offset: -3px; }
+.crop-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(91cqw * var(--fit-width, 1), 91cqh * var(--fit-height, .8));
+  aspect-ratio: var(--crop-ratio, .8);
+  pointer-events: none;
+}
+.crop-frame img { position: absolute; max-width: none; pointer-events: none; }
+.crop-guide {
+  position: absolute;
+  inset: 0;
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 100vmax #0009;
+}
+.crop-guide::before, .crop-guide::after {
+  content: '';
+  position: absolute;
+  border: solid #fffc;
+  filter: drop-shadow(0 0 1px #0008);
+}
+.crop-guide::before { inset: 0 33.3333%; border-width: 0 1px; }
+.crop-guide::after { inset: 33.3333% 0; border-width: 1px 0; }
+.crop-help { margin: .6rem 0; font-size: .9rem; color: #485052; }
+.crop-message { margin: .55rem 0 0; }
+.crop-zoom { display: flex; align-items: center; gap: .85rem; }
+.crop-zoom input[type=range] { min-height: 2.75rem; padding: 0; margin: 0; accent-color: var(--ink); }
+.photo-dialog .actions { margin-top: .65rem; padding-top: .65rem; }
 .name-search label, .name-search ul, .selected-name { max-width: 30rem; }
 .name-search ul { padding: 0; margin: .25rem 0 0; list-style: none; border: 1px solid var(--line); }
 .name-search li + li { border-top: 1px solid var(--line); }
@@ -73,4 +138,25 @@ dialog .heading-row h2 { font-size: 1.8rem; }
   .fields { grid-template-columns: 1fr; }
   nav { gap: .8rem; }
   .wordmark { font-size: 1.35rem; }
+  .photo-dialog {
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: max(.9rem, env(safe-area-inset-top)) max(.9rem, env(safe-area-inset-right))
+      max(.9rem, env(safe-area-inset-bottom)) max(.9rem, env(safe-area-inset-left));
+    border: 0;
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  .photo-dialog[open] { display: flex; flex-direction: column; }
+  .photo-dialog .heading-row { margin-bottom: .75rem; }
+  .photo-view { flex: 1; height: auto; }
+  .crop-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+  .photo-dialog .crop-stage { flex: 1 1 12rem; min-height: 8rem; }
+  .photo-dialog .actions { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .photo-viewer .actions { display: flex; }
+  .photo-dialog .actions button { min-height: 2.75rem; }
 }
