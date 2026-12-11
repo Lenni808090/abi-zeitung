@@ -36,9 +36,9 @@ function answers(body, allowIncomplete = false) {
   }
   return data;
 }
-function profileVersion(encoded, article) {
-  if (encoded == null) return null;
-  return hash(article === undefined ? encoded : JSON.stringify([encoded, article]));
+function profileVersion(row, editorial) {
+  if (row.answers == null) return null;
+  return hash(editorial ? JSON.stringify([row.answers, row.article, row.assignee, row.finished]) : row.answers);
 }
 async function route(request, env) {
   const url = new URL(request.url);
@@ -77,18 +77,29 @@ async function route(request, env) {
         fail(428, 'Bitte bestätige zuerst, dass dies dein eigener Steckbrief ist.');
       }
     }
+    const expected = request.headers.get('x-photo-version');
+    const previous = expected === 'new' ? null : expected;
+    const unchanged = '(SELECT version FROM photos WHERE student=? AND kind=?) IS ?';
+    const stale = 'Dieses Foto wurde inzwischen geändert. Öffne den Steckbrief neu, um das aktuelle Foto anzusehen.';
     const image = await readPhoto(request, kind, fail);
     const version = crypto.randomUUID();
+    const upsert = 'INSERT INTO photos(student, kind, image, version) SELECT ?, ?, ?, ? WHERE ' + unchanged;
     const update = ' ON CONFLICT(student, kind) DO UPDATE SET image=excluded.image, version=excluded.version';
     if (kind === 'editorial') {
-      await query('INSERT INTO photos VALUES (?, ?, ?, ?)' + update, id, kind, image, version).run();
+      const result = await query(upsert + update, id, kind, image, version, id, kind, previous).run();
+      if (!result.meta.changes) fail(409, stale);
     } else {
-      const claim = query('INSERT INTO browser_profiles VALUES (?, ?) ON CONFLICT(browser_key) DO NOTHING', key, id);
-      const write = query(`INSERT INTO photos SELECT ?, ?, ?, ? WHERE
-        EXISTS (SELECT 1 FROM browser_profiles WHERE browser_key=? AND student=?)` + update,
-      id, kind, image, version, key, id);
+      const claim = query('INSERT INTO browser_profiles SELECT ?, ? WHERE ' + unchanged +
+        ' ON CONFLICT(browser_key) DO NOTHING', key, id, id, kind, previous);
+      const write = query(upsert +
+        ' AND EXISTS (SELECT 1 FROM browser_profiles WHERE browser_key=? AND student=?)' + update,
+      id, kind, image, version, id, kind, previous, key, id);
       const [, result] = await env.DB.batch([claim, write]);
-      if (!result.meta.changes) fail(403, otherProfileMessage);
+      if (!result.meta.changes) {
+        const owner = await query('SELECT student FROM browser_profiles WHERE browser_key=?', key).first();
+        if (owner && owner.student !== id) fail(403, otherProfileMessage);
+        fail(409, stale);
+      }
     }
     return json({ version });
   }
@@ -109,16 +120,47 @@ async function route(request, env) {
     const where = words.map(() => search + " LIKE ? ESCAPE '!'").join(' AND ');
     return json((await query('SELECT id, name FROM students WHERE ' + where + ' ORDER BY name LIMIT 8', ...words).all()).results);
   }
+  if (request.method === 'GET' && path === '/api/editorial') {
+    if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
+    const { results } = await query(`
+      SELECT s.id, s.name, p.answers, p.assignee, p.finished,
+        length(trim(p.article)) > 0 AS has_article,
+        childhood.student IS NOT NULL AS has_childhood,
+        editorial.student IS NOT NULL AS has_editorial
+      FROM students s
+      LEFT JOIN profiles p ON p.student=s.id
+      LEFT JOIN photos childhood ON childhood.student=s.id AND childhood.kind='childhood'
+      LEFT JOIN photos editorial ON editorial.student=s.id AND editorial.kind='editorial'
+      ORDER BY s.name COLLATE NOCASE, s.id
+    `).all();
+    const profileFields = [
+      ['wohnort', 'Wohnort'], ['geburtstag', 'Geburtstag'], ['w_seminar', 'W-Seminar'],
+      ['leistungsfach', 'Leistungsfach'], ...fields.questions
+    ];
+    return json(results.map(row => {
+      const data = JSON.parse(row.answers ?? '{}');
+      return {
+        id: row.id, name: row.name, assignee: row.assignee ?? '',
+        articleStatus: row.has_article ? (row.finished ? 'finished' : 'draft') : 'missing',
+        missingFields: profileFields.filter(([key]) => !data[key]).map(([, label]) => label),
+        childhoodPhoto: !!row.has_childhood, editorialPhoto: !!row.has_editorial
+      };
+    }));
+  }
   if (request.method === 'GET' && path === '/api/steckbrief') {
     const id = string(url.searchParams.get('student') ?? '', 36);
     const editorial = url.searchParams.get('redaktion') === '1';
     if (editorial && !await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
-    const columns = editorial ? 'p.answers, p.article' : 'p.answers';
+    const columns = editorial ? 'p.answers, p.article, p.assignee, p.finished' : 'p.answers';
     const row = await query('SELECT ' + columns + ' FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
     if (!row) fail(404, 'Dieser Name wurde nicht gefunden.');
     const profile = { answers: row.answers ? answers(JSON.parse(row.answers), true) : {},
-      version: await profileVersion(row.answers, row.article) };
-    if (editorial) profile.article = row.article ?? '';
+      version: await profileVersion(row, editorial) };
+    if (editorial) {
+      profile.article = row.article ?? '';
+      profile.assignee = row.assignee ?? '';
+      profile.finished = !!row.finished;
+    }
     const photos = await query('SELECT kind, version FROM photos WHERE student=?' +
       (editorial ? '' : " AND kind='childhood'"), id).all();
     if (photos.results.length) profile.photos = Object.fromEntries(photos.results.map(({kind, version}) => [kind, version]));
@@ -128,18 +170,26 @@ async function route(request, env) {
     const id = string(body.student, 36);
     if (url.searchParams.get('redaktion') === '1') {
       if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
-      const current = await query('SELECT p.answers, p.article FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
+      const current = await query('SELECT p.answers, p.article, p.assignee, p.finished FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
       if (!current) fail(404, 'Dieser Name wurde nicht gefunden.');
-      const stale = 'Der Steckbrief oder der Abi-Text wurde inzwischen geändert.';
-      if (body.version !== await profileVersion(current.answers, current.article)) fail(409, stale);
+      const stale = 'Der Steckbrief oder sein Redaktionsstand wurde inzwischen geändert.';
+      if (body.version !== await profileVersion(current, true)) fail(409, stale);
       const data = answers(body, true);
       const encoded = JSON.stringify(data);
       const article = string(body.article, 12000);
+      const assignee = string(body.assignee === undefined ? current.assignee ?? '' : body.assignee, 80);
+      if (body.finished !== undefined && typeof body.finished !== 'boolean') fail(400, 'Bitte prüfe den Status des Abi-Texts.');
+      const finished = Number(body.finished ?? !!current.finished);
+      if (finished && !article) fail(400, 'Schreib zuerst einen Abi-Text, bevor du ihn als fertig markierst.');
       const write = current.answers === null
-        ? query('INSERT INTO profiles(student, answers, article) VALUES (?, ?, ?) ON CONFLICT(student) DO NOTHING', id, encoded, article)
-        : query('UPDATE profiles SET answers=?, article=?, revision=revision+1 WHERE student=? AND answers=? AND article=?', encoded, article, id, current.answers, current.article);
+        ? query('INSERT INTO profiles(student, answers, article, assignee, finished) VALUES (?, ?, ?, ?, ?) ON CONFLICT(student) DO NOTHING',
+          id, encoded, article, assignee, finished)
+        : query(`UPDATE profiles SET answers=?, article=?, assignee=?, finished=?, revision=revision+1
+          WHERE student=? AND answers=? AND article=? AND assignee=? AND finished=?`,
+          encoded, article, assignee, finished, id, current.answers, current.article, current.assignee, current.finished);
       if (!(await write.run()).meta.changes) fail(409, stale);
-      return json({ answers:data, article, version:await profileVersion(encoded, article) }, current.answers === null ? 201 : 200);
+      const version = await profileVersion({ answers:encoded, article, assignee, finished }, true);
+      return json({ answers:data, article, assignee, finished:!!finished, version }, current.answers === null ? 201 : 200);
     }
     if (await loggedIn()) fail(403, 'Bitte öffne den Steckbrief als Redaktion erneut.');
     const key = await browserKey(body.browserId);

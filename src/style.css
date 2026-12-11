@@ -50,6 +50,20 @@ button:disabled { opacity: .65; cursor: wait; }
 .actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 1.3rem; }
 .login { display: grid; gap: 1.4rem; max-width: 28rem; border-top: 1px solid var(--line); padding-top: 1.6rem; }
 .login button { justify-self: start; }
+.editorial-filters { margin-bottom: 1.4rem; }
+.editorial-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.editorial-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.4fr);
+  gap: .8rem 1rem;
+  padding: .9rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.editorial-name { align-self: start; justify-self: start; padding: 0; text-align: left; font-weight: 700; }
+.editorial-label { display: block; color: #485052; font-size: .85rem; }
+.editorial-photo-status { display: block; }
+.editorial-article { grid-column: 1 / -1; }
 dialog { width: min(28rem, calc(100% - 2rem)); max-height: 85dvh; padding: clamp(1.2rem, 3vw, 2rem); color: inherit; background: #faf9f5; border: 1px solid var(--ink); border-top-width: 4px; box-shadow: 0 1rem 4rem #16203338; }
 dialog::backdrop { background: #19233270; }
 dialog .heading-row { align-items: center; margin-bottom: 1rem; }
@@ -136,6 +150,9 @@ html:has(.photo-dialog[open]) { overflow: hidden; }
   .mast-inner, main { width: calc(100% - 2rem); }
   .chapter { padding: 1.25rem 0 1.5rem; }
   .fields { grid-template-columns: 1fr; }
+  .editorial-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .editorial-name { grid-column: 1 / -1; padding-block: .15rem; }
+  .editorial-row > :last-child { grid-column: 1 / -1; }
   nav { gap: .8rem; }
   .wordmark { font-size: 1.35rem; }
   .photo-dialog {

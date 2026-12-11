@@ -1,5 +1,60 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { useLiveData } from './useLiveData.js';
+
+const articleLabels = { missing: 'Text fehlt', draft: 'Entwurf', finished: 'Fertig' };
+
+export function EditorialOverview({ onSelect, onSessionExpired }) {
+  const { data, error, refresh } = useLiveData('editorial');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (error?.status === 401) onSessionExpired();
+  }, [error, onSessionExpired]);
+
+  const term = query.trim().toLocaleLowerCase('de');
+  const visible = data?.filter(row =>
+    (!status || row.articleStatus === status) &&
+    [row.name, row.assignee].some(value => value.toLocaleLowerCase('de').includes(term)));
+  const finished = data?.filter(row => row.articleStatus === 'finished').length;
+
+  return <>
+    <h1>Redaktion</h1>
+    {error && <p role="alert">Die Übersicht konnte nicht geladen werden.{' '}
+      <button type="button" className="link" onClick={refresh}>Erneut laden</button>
+    </p>}
+    {!data && !error && <p role="status">Steckbriefe werden geladen …</p>}
+    {data && <>
+      <p className="intro">{finished} von {data.length} Abi-Texten sind fertig.</p>
+      <div className="fields editorial-filters">
+        <label>Steckbriefe filtern<input type="search" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Name oder Zuständigkeit" /></label>
+        <label>Textstatus<select value={status} onChange={event => setStatus(event.target.value)}>
+          <option value="">Alle</option>
+          {Object.entries(articleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+      </div>
+      {!visible.length && <p role="status">Keine passenden Steckbriefe.</p>}
+      <ul className="editorial-list" aria-label="Steckbriefe der Redaktion">
+        {visible.map(row => <li className="editorial-row" key={row.id}>
+          <button type="button" className="link editorial-name" onClick={() => onSelect({ id: row.id, name: row.name })}>{row.name}</button>
+          <div><span className="editorial-label">Zuständig</span>{row.assignee || 'Unzugewiesen'}</div>
+          <div><span className="editorial-label">Abi-Text</span>{articleLabels[row.articleStatus]}</div>
+          <div>
+            <span className="editorial-label">Steckbrief und Fotos</span>
+            {row.missingFields.length ? <details>
+              <summary>{row.missingFields.length} {row.missingFields.length === 1 ? 'Angabe offen' : 'Angaben offen'}</summary>
+              <span>{row.missingFields.join(', ')}</span>
+            </details> : <span>Angaben vollständig</span>}
+            {row.childhoodPhoto && row.editorialPhoto && <span className="editorial-photo-status">Beide Fotos vorhanden</span>}
+            {!row.childhoodPhoto && <span className="editorial-photo-status">Kindheitsfoto fehlt</span>}
+            {!row.editorialPhoto && <span className="editorial-photo-status">Redaktionsfoto fehlt</span>}
+          </div>
+        </li>)}
+      </ul>
+    </>}
+  </>;
+}
 
 export function Login({ onLogin }) {
   const [error,setError] = useState('');

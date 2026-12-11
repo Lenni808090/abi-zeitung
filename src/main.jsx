@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProfileForm from './ProfileForm.jsx';
-import { Login } from './Redaktion.jsx';
+import { EditorialOverview, Login } from './Redaktion.jsx';
 import { api } from './api.js';
 import './style.css';
 
@@ -20,6 +20,7 @@ function App() {
   const [{ student, opened, prompt }, setView] = useState(currentView);
   const [sessionError, setSessionError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
+  const sessionExpired = () => setEditor(false);
   const loginOpen = opened && !editor;
   useEffect(() => {
     const restore = () => setView(currentView());
@@ -51,7 +52,7 @@ function App() {
   }
   function showProfilePrompt(nextPrompt) {
     const current = currentView();
-    if (current.opened || current.student?.id !== student.id) return;
+    if (!student || current.opened || current.student?.id !== student.id) return;
     navigate(student, false, nextPrompt, !!current.prompt);
   }
   function goBack() {
@@ -95,8 +96,10 @@ function App() {
     </div></header>
     <main id="steckbrief">
       {editor && sessionError && <p role="alert">{sessionError}</p>}
-      <ProfileForm student={student} editor={editor} onSelect={navigate} prompt={prompt}
-        onPrompt={showProfilePrompt} onBack={goBack} onSessionExpired={() => setEditor(false)} />
+      {editor && !student
+        ? <EditorialOverview onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
+        : <ProfileForm student={student} editor={editor} onSelect={navigate} prompt={prompt}
+          onPrompt={showProfilePrompt} onBack={goBack} onSessionExpired={sessionExpired} />}
     </main>
     <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeRedaktion(); }} aria-labelledby="dialog-title">
       {loginOpen && <><div className="heading-row"><h2 id="dialog-title">Redaktionszugang</h2>

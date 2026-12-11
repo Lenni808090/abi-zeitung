@@ -56,6 +56,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const editorialPath = publicPath + '&redaktion=1';
   assert.deepEqual(JSON.parse((await request(publicPath)).body), { answers:{}, version:null });
   assert.equal((await request(editorialPath)).status,401);
+  assert.equal((await request('editorial')).status,401);
   const browsers = ids.map(() => crypto.randomUUID());
   assert.equal((await request('profiles',{student:ids[0],...form})).status,400);
   const first = { student:ids[0], ...form, browserId:browsers[0] };
@@ -76,16 +77,24 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const created = await request(editorSave, submission, cookie);
   assert.equal(created.status,201);
   const draft = JSON.parse(created.body);
+  assert.equal(draft.assignee, '');
+  assert.equal(draft.finished, false);
   assert.deepEqual(JSON.parse((await request(newPath + '&redaktion=1', undefined, cookie)).body), draft);
   const publicDraft = JSON.parse((await request(newPath)).body);
-  assert.ok(!('article' in publicDraft));
+  for (const field of ['article', 'assignee', 'finished']) assert.ok(!(field in publicDraft));
   assert.equal((await request('profiles',{...submission, browserId:browsers[0], version:publicDraft.version})).status,403);
   const update = {...submission, version:draft.version, ...form, wohnort:'Cham', article:'Überarbeitet'};
   assert.equal((await request(editorSave, update, cookie)).status,200);
   const current = JSON.parse((await request(newPath + '&redaktion=1',undefined,cookie)).body);
   assert.equal(current.answers.wohnort,'Cham');
   assert.equal(current.article,'Überarbeitet');
-  assert.equal((await request(editorSave,{...update,version:current.version,article:'Fertig'},cookie)).status,200);
+  assert.equal((await request(editorSave,{...update,version:current.version,article:'',finished:true},cookie)).status,400);
+  const edits = await Promise.all(['Redaktionsmitglied A', 'Redaktionsmitglied B'].map(assignee =>
+    request(editorSave, {...update,version:current.version,article:'Fertig',assignee,finished:true},cookie)));
+  assert.deepEqual(edits.map(reply => reply.status).sort(), [200,409]);
+  const finalDraft = JSON.parse(edits.find(reply => reply.status === 200).body);
+  assert.equal(finalDraft.finished,true);
+  assert.match(finalDraft.assignee,/^Redaktionsmitglied [AB]$/);
   assert.equal((await request(editorSave,{...update,version:current.version,wohnort:'Veraltet'},cookie)).status,409);
   assert.equal(JSON.parse((await request(newPath,undefined)).body).answers.wohnort,'Cham');
   const article = 'Unser Testtext';
@@ -172,13 +181,40 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.deepEqual(Object.keys(JSON.parse((await request(photoProfilePath + '&redaktion=1',undefined,cookie)).body).photos).sort(),
     ['childhood','editorial']);
   const oldVersion = JSON.parse((await request(photoProfilePath)).body).photos.childhood;
-  assert.equal((await request(childPhotoPath, childhoodPhoto, '', owner)).status,200);
+  assert.equal((await request(childPhotoPath, childhoodPhoto, '', owner)).status,409);
+  const replacements = await Promise.all([childhoodPhoto, childhoodPhoto].map(image =>
+    request(childPhotoPath, image, '', { ...owner, 'x-photo-version':oldVersion })));
+  assert.deepEqual(replacements.map(reply => reply.status).sort(),[200,409]);
   const newVersion = JSON.parse((await request(photoProfilePath)).body).photos.childhood;
   assert.notEqual(newVersion, oldVersion);
+  const editorialVersion = JSON.parse((await request(photoProfilePath + '&redaktion=1',undefined,cookie)).body).photos.editorial;
+  const editorialReplacements = await Promise.all([editorialPhoto, editorialPhoto].map(image =>
+    request(editorPhotoPath, image, cookie, { 'x-photo-version':editorialVersion })));
+  assert.deepEqual(editorialReplacements.map(reply => reply.status).sort(),[200,409]);
+
+  const bulkPhotos = await Promise.all(ids.map((student,i) =>
+    request('photo?kind=childhood&student='+student, childhoodPhoto, '',
+      { 'x-browser-id':browsers[i], 'x-photo-version':'new' })));
+  assert.ok(bulkPhotos.every(reply => reply.status === 200));
+  const rows = JSON.parse((await request('editorial', undefined, cookie)).body);
+  assert.equal(rows.length,102);
+  assert.equal(rows.filter(row => row.childhoodPhoto).length,101);
+  const unsubmitted = rows.find(row => row.id === hyphenatedName.id);
+  assert.equal(unsubmitted.assignee, finalDraft.assignee);
+  assert.equal(unsubmitted.articleStatus, 'finished');
+  assert.ok(unsubmitted.missingFields.includes('Geburtstag'));
+  assert.ok(!unsubmitted.missingFields.includes('Wohnort'));
+  assert.ok(!('article' in unsubmitted));
+  assert.deepEqual(rows.find(row => row.id === photoStudent), {
+    id: photoStudent, name:'Fototest', assignee:'', articleStatus:'missing',
+    missingFields:['Wohnort','Geburtstag','Lieblingscharakter','Bestes Schulerlebnis','Zukunftspläne','Lebensmotto'],
+    childhoodPhoto:true, editorialPhoto:true
+  });
   await cleanup(); child = start();
   assert.deepEqual((await request(childPhotoPath)).body, childhoodPhoto);
   assert.deepEqual((await request(editorPhotoPath,undefined,cookie)).body, editorialPhoto);
   assert.equal((await request('logout',{},cookie)).status,200);
   assert.equal((await request(editorialPath,undefined,cookie)).status,401);
   assert.equal((await request(editorPhotoPath,undefined,cookie)).status,401);
+  assert.equal((await request('editorial',undefined,cookie)).status,401);
 });

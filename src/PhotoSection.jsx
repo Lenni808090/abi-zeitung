@@ -59,18 +59,20 @@ async function makeJpeg(image, type, crop, view) {
   throw new Error('Der Ausschnitt konnte nicht gespeichert werden. Bitte probiere ein anderes Foto.');
 }
 
-function CropDialog({ file, kind, student, onClose, onSave, onBlocked, onSessionExpired }) {
+function CropDialog({ file, kind, version, student, onClose, onSave, onBlocked, onConflict, onSessionExpired }) {
   const type = photoTypes[kind];
   const ratio = type.width / type.height;
   const dialog = useRef(null);
   const frame = useRef(null);
   const pointers = useRef(new Map());
+  const request = useRef(null);
   const [url, setUrl] = useState('');
   const [image, setImage] = useState(null);
   const [view, setView] = useState(initialView);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
   const crop = image && cropSize(image, ratio, view.zoom);
   const full = image && cropSize(image, ratio, 1);
 
@@ -80,6 +82,7 @@ function CropDialog({ file, kind, student, onClose, onSave, onBlocked, onSession
     setUrl(objectUrl);
     element.showModal();
     return () => {
+      request.current?.abort();
       element.close();
       URL.revokeObjectURL(objectUrl);
     };
@@ -113,25 +116,35 @@ function CropDialog({ file, kind, student, onClose, onSave, onBlocked, onSession
   }
 
   async function submit() {
-    if (!crop || busy) return;
+    if (!crop || busy || conflict) return;
     setBusy(true);
     setError('');
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const jpeg = await makeJpeg(image, type, crop, view);
-      const headers = {};
+      const headers = { 'X-Photo-Version': version ?? 'new' };
       if (kind === 'childhood') {
         headers['X-Browser-Id'] = await getBrowserId();
         if (confirm) headers['X-Confirmed-Student'] = student.id;
       }
-      await api(photoPath(student.id, kind), jpeg, undefined, headers);
-      onSave();
+      if (controller.signal.aborted) return;
+      await api(photoPath(student.id, kind), jpeg, controller.signal, headers);
+      if (!controller.signal.aborted) onSave();
     } catch (e) {
+      if (controller.signal.aborted) return;
       if (e.status === 428) setConfirm(true);
       else if (e.status === 403 && kind === 'childhood') onBlocked(e.message);
       else if (e.status === 401 && kind === 'editorial') onSessionExpired();
-      else setError(e.message);
+      else {
+        setError(e.message);
+        if (e.status === 409) {
+          setConflict(true);
+          onConflict();
+        }
+      }
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
@@ -170,12 +183,12 @@ function CropDialog({ file, kind, student, onClose, onSave, onBlocked, onSession
           }} /></label>
         {crop.height < 1200 && <p className="crop-help">Dieser Ausschnitt hat wenig Auflösung für den Druck.</p>}
       </>}
-      {confirm && <p className="crop-message" role="status">Ist das dein Steckbrief? Du speicherst für <strong>{student.name}</strong>. Danach kannst du nur diesen Steckbrief ändern.</p>}
+      {confirm && !conflict && <p className="crop-message" role="status">Ist das dein Steckbrief? Du speicherst für <strong>{student.name}</strong>. Danach kannst du nur diesen Steckbrief ändern.</p>}
       {error && <p className="crop-message" role="alert">{error}</p>}
     </div>
     <div className="actions">
-      <button type="button" className="link" disabled={busy} onClick={onClose}>Abbrechen</button>
-      <button type="button" disabled={busy || !crop} onClick={submit}>
+      <button type="button" className="link" disabled={busy} onClick={onClose}>{conflict ? 'Zurück zum Steckbrief' : 'Abbrechen'}</button>
+      <button type="button" disabled={busy || !crop || conflict} onClick={submit}>
         {busy ? 'Wird hochgeladen …' : confirm ? 'Ja, das bin ich. Foto abschicken' : 'Foto abschicken'}
       </button>
     </div>
@@ -211,12 +224,13 @@ function PhotoViewer({ student, kind, version, onClose }) {
 
 function PhotoSlot({ student, kind, version, editable, onPick, onOpen }) {
   const fileInput = useRef(null);
+  const chosenVersion = useRef(null);
   const type = photoTypes[kind];
   return <div className="photo-slot">
     <h3>{type.label}</h3>
     {version
       ? <button type="button" className="photo-thumbnail" aria-label={type.label + ' öffnen'} aria-haspopup="dialog"
-        onClick={() => onOpen({ kind, version })}>
+        onClick={() => onOpen(kind)}>
         <img loading="lazy" src={photoUrl(student.id, kind, version)} alt="" width={type.width * 60} height={type.height * 60} />
       </button>
       : <p>Kein Foto hochgeladen.</p>}
@@ -225,34 +239,62 @@ function PhotoSlot({ student, kind, version, editable, onPick, onOpen }) {
         aria-label={type.label + ' auswählen'} onChange={event => {
           const file = event.currentTarget.files[0];
           event.currentTarget.value = '';
-          if (file) onPick(file);
+          if (file) onPick(file, chosenVersion.current);
         }} />
       <button type="button" aria-label={type.label + ': Datei auswählen'}
-        onClick={() => fileInput.current.click()}>{version ? 'Andere Datei auswählen' : 'Datei auswählen'}</button>
+        onClick={() => {
+          chosenVersion.current = version;
+          fileInput.current.click();
+        }}>{version ? 'Andere Datei auswählen' : 'Datei auswählen'}</button>
     </>}
   </div>;
 }
 
-export default function PhotoSection({ student, editor, photos, refresh, onBlocked, onSessionExpired }) {
+export default function PhotoSection({ student, editor, photos, refresh, prompt, onPrompt, onBack, onBlocked, onSessionExpired }) {
   const [selection, setSelection] = useState(null);
-  const [viewing, setViewing] = useState(null);
   const [notice, setNotice] = useState('');
+  const skippedPrompt = useRef(null);
+  const choosing = prompt?.kind === 'photo-upload';
+  const viewing = prompt?.kind === 'photo-view' && (editor || prompt.photo === 'childhood') ? prompt.photo : null;
+  const viewedVersion = viewing && photos?.[viewing];
+
+  useEffect(() => {
+    if (!choosing) {
+      if (selection) setSelection(null);
+      skippedPrompt.current = null;
+    } else if (!selection && skippedPrompt.current !== prompt) {
+      // An upload selected before a reload or browser Back cannot be restored.
+      skippedPrompt.current = prompt;
+      onBack();
+    }
+  }, [choosing, selection, prompt, onBack]);
+
+  function pick(kind, file, version) {
+    setNotice('');
+    setSelection({ kind, file, version });
+    onPrompt({ kind: 'photo-upload' });
+  }
+
+  function open(photo) {
+    onPrompt({ kind: 'photo-view', photo });
+  }
+
   return <section className="chapter" aria-labelledby="photos-title">
     <h2 id="photos-title">Fotos</h2>
     <div className="fields">
-      <PhotoSlot student={student} kind="childhood" version={photos?.childhood} editable={!editor} onOpen={setViewing}
-        onPick={file => { setNotice(''); setSelection({ kind: 'childhood', file }); }} />
-      {editor && <PhotoSlot student={student} kind="editorial" version={photos?.editorial} editable onOpen={setViewing}
-        onPick={file => { setNotice(''); setSelection({ kind: 'editorial', file }); }} />}
+      <PhotoSlot student={student} kind="childhood" version={photos?.childhood} editable={!editor} onOpen={open}
+        onPick={(file, version) => pick('childhood', file, version)} />
+      {editor && <PhotoSlot student={student} kind="editorial" version={photos?.editorial} editable onOpen={open}
+        onPick={(file, version) => pick('editorial', file, version)} />}
     </div>
     {notice && <p role="status">{notice}</p>}
-    {viewing && <PhotoViewer {...viewing} student={student} onClose={() => setViewing(null)} />}
-    {selection && <CropDialog {...selection} student={student} onClose={() => setSelection(null)}
+    {viewedVersion && <PhotoViewer kind={viewing} version={viewedVersion} student={student} onClose={onBack} />}
+    {choosing && selection && <CropDialog {...selection} student={student} onClose={onBack}
       onSave={() => {
-        setSelection(null);
         setNotice(photoTypes[selection.kind].label + ' gespeichert.');
         refresh();
+        onBack();
       }}
-      onBlocked={message => { setSelection(null); onBlocked(message); }} onSessionExpired={onSessionExpired} />}
+      onConflict={refresh} onBlocked={onBlocked} onSessionExpired={onSessionExpired} />}
   </section>;
 }

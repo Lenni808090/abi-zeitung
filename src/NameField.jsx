@@ -24,7 +24,9 @@ export default function NameField({ selected, editor, onSelect, onBack }) {
   return <section className="chapter name-search">
     <h2>{editor ? 'Name' : 'Dein Name'}</h2>
     {selected ? <div className="selected-name"><strong>{selected.name}</strong>
-      <button type="button" className="link" onClick={onBack}><span aria-hidden="true">← </span>Zur Namenssuche</button></div>
+      <button type="button" className="link" onClick={editor ? () => onSelect(null) : onBack}>
+        <span aria-hidden="true">← </span>{editor ? 'Zur Übersicht' : 'Zur Namenssuche'}
+      </button></div>
       : <><label>Vor- oder Nachname<input type="search" autoComplete="off" maxLength={120} value={query} placeholder="Mindestens zwei Buchstaben" onChange={event => {
         setQuery(event.target.value); setMatches([]); setMessage('');
       }} /></label>

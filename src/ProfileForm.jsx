@@ -30,7 +30,7 @@ export default function ProfileForm({ student, editor, onSelect, onBack, prompt,
     {!editor && <p className="intro">Du kannst alle Steckbriefe lesen. Wähle zum Speichern deinen eigenen Namen.</p>}
     <NameField selected={student} editor={editor} onSelect={onSelect} onBack={onBack} />
     {student && <Profile key={student.id + ':' + editor} student={student} editor={editor}
-      prompt={editor ? null : prompt} onPrompt={onPrompt} onBack={onBack} onSessionExpired={onSessionExpired} />}
+      prompt={prompt} onPrompt={onPrompt} onBack={onBack} onSessionExpired={onSessionExpired} />}
   </>;
 }
 
@@ -49,18 +49,19 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     if (editor && live.error?.status === 401) onSessionExpired();
   }, [editor, live.error, onSessionExpired]);
   useEffect(() => {
-    if (prompt?.kind !== 'confirm' || pending) {
+    if (editor || prompt?.kind !== 'confirm' || pending) {
       skippedPrompt.current = null;
     } else if (skippedPrompt.current !== prompt) {
       // History survives reloads, but the unsaved form does not.
       skippedPrompt.current = prompt;
       onBack();
     }
-  }, [prompt, pending, onBack]);
+  }, [editor, prompt, pending, onBack]);
   function submit(event) {
     event.preventDefault();
     if (!form.current || !base || busy || conflict) return;
     const payload = { ...Object.fromEntries(new FormData(form.current)), student:student.id, version:base.version };
+    if (editor) payload.finished = payload.finished === '1';
     save(payload);
   }
   async function save(payload) {
@@ -83,11 +84,12 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
         return;
       }
       setError(e.message);
+      if (editor && e.status === 401) onSessionExpired();
       if (e.status === 409) live.refresh();
     } finally { setBusy(false); }
   }
   return <>
-    {prompt?.kind === 'confirm' && pending && <ProfileDialog title="Ist das dein Steckbrief?" onCancel={() => { if (!busy) setPending(null); }}
+    {!editor && prompt?.kind === 'confirm' && pending && <ProfileDialog title="Ist das dein Steckbrief?" onCancel={() => { if (!busy) setPending(null); }}
       description={<>Du speicherst für <strong>{student.name}</strong>. Danach kannst du nur diesen Steckbrief ändern.</>}>
       {(error || conflict) && <span role="alert">{error || 'Es gibt eine neuere Fassung.'}</span>}
       <button type="button" className="link" autoFocus disabled={busy} onClick={() => setPending(null)}>Abbrechen</button>
@@ -95,12 +97,13 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
         {busy ? 'Wird gespeichert …' : 'Ja, das bin ich. Speichern'}
       </button>
     </ProfileDialog>}
-    {prompt?.kind === 'blocked' && <ProfileDialog className="blocked-dialog" title="Speichern gesperrt" description={prompt.message} onCancel={onBack}>
+    {!editor && prompt?.kind === 'blocked' && <ProfileDialog className="blocked-dialog" title="Speichern gesperrt" description={prompt.message} onCancel={onBack}>
       <button type="button" autoFocus onClick={onBack}>Verstanden</button>
     </ProfileDialog>}
     {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
     {!base && !live.error && <p role="status">Steckbrief wird geladen …</p>}
     {base && <PhotoSection student={student} editor={editor} photos={live.data?.photos} refresh={live.refresh}
+      prompt={prompt} onPrompt={onPrompt} onBack={onBack}
       onBlocked={message => onPrompt({ kind: 'blocked', message })} onSessionExpired={onSessionExpired} />}
     {base && <form ref={form} key={base.version ?? 'neu'}
       onSubmit={submit} onChange={() => { setDraft(base); setPending(null); setError(''); setNotice(''); }}>
@@ -125,14 +128,22 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
             : <input name={name} maxLength={limit} defaultValue={base.answers[name]} />}<small>Max. {limit} Zeichen</small></label>
         )}</div>
       </section>
-      {editor && <section className="chapter" aria-label="Redaktion">
-        <label>Abi-Text<textarea name="article" rows={6} maxLength={12000} defaultValue={base.article} /></label>
+      {editor && <section className="chapter" aria-labelledby="editorial-profile-title">
+        <h2 id="editorial-profile-title">Redaktion</h2>
+        <div className="fields">
+          <label>Zuständig<input name="assignee" type="text" maxLength={80} defaultValue={base.assignee} /></label>
+          <label>Status<select name="finished" defaultValue={base.finished ? '1' : '0'}>
+            <option value="0">Entwurf</option>
+            <option value="1">Fertig</option>
+          </select></label>
+          <label className="editorial-article">Abi-Text<textarea name="article" rows={6} maxLength={12000} defaultValue={base.article} /></label>
+        </div>
       </section>}
       {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
         <button type="button" className="link" onClick={() => { setDraft(null); setError(''); }}>Gespeicherte Fassung übernehmen</button></p>}
       <div className="actions">{error && <span role="alert">{error}</span>}
         <span role="status">{notice}</span>
-        <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : 'Steckbrief senden'}</button></div>
+        <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : editor ? 'Speichern' : 'Steckbrief senden'}</button></div>
       </fieldset>
     </form>}
   </>;
