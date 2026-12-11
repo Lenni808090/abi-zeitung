@@ -125,6 +125,18 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.deepEqual(secondEditorial.answers,second.answers);
   assert.equal(secondEditorial.article,'');
   assert.equal((await request(editorSave,{...second.answers,student:ids[1],article:'Zweiter Text',version:secondEditorial.version},cookie)).status,200);
+  // Older editorial forms allowed assignments of up to 120 characters.
+  const legacyAssignee = 'A'.repeat(120);
+  const legacyDb = new DatabaseSync(join(cwd, 'daten/abi.sqlite'));
+  try {
+    legacyDb.prepare('UPDATE profiles SET assignee=? WHERE student=?').run(legacyAssignee, ids[1]);
+  } finally { legacyDb.close(); }
+  const legacy = JSON.parse((await request(secondPath + '&redaktion=1', undefined, cookie)).body);
+  const legacySave = await request(editorSave, {
+    ...legacy.answers, student:ids[1], version:legacy.version, article:'Neuer Entwurf'
+  }, cookie);
+  assert.equal(legacySave.status,200);
+  assert.equal(JSON.parse(legacySave.body).assignee,legacyAssignee);
   const otherEdit = { ...edit, student:ids[1], version:second.version };
   const blocked = await request('profiles', otherEdit);
   assert.equal(blocked.status,403);

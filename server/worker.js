@@ -1,5 +1,5 @@
 import fields from '../src/fields.json' with { type: 'json' };
-import { normalize } from './normalize.js';
+import { normalize } from '../src/normalize.js';
 import { readPhoto } from './photos.js';
 
 class Problem extends Error {
@@ -177,7 +177,7 @@ async function route(request, env) {
       const data = answers(body, true);
       const encoded = JSON.stringify(data);
       const article = string(body.article, 12000);
-      const assignee = string(body.assignee === undefined ? current.assignee ?? '' : body.assignee, 80);
+      const assignee = body.assignee === undefined ? current.assignee ?? '' : string(body.assignee, 80);
       if (body.finished !== undefined && typeof body.finished !== 'boolean') fail(400, 'Bitte prüfe den Status des Abi-Texts.');
       const finished = Number(body.finished ?? !!current.finished);
       if (finished && !article) fail(400, 'Schreib zuerst einen Abi-Text, bevor du ihn als fertig markierst.');

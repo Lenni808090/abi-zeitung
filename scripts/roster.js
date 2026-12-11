@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { normalize } from '../server/normalize.js';
+import { normalize } from '../src/normalize.js';
 
 const names = readFileSync('daten/namen.txt', 'utf8').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 const quote = value => "'" + value.replaceAll("'", "''") + "'";

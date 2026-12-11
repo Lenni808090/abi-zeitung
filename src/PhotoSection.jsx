@@ -129,7 +129,8 @@ function CropDialog({ file, kind, version, student, onClose, onSave, onBlocked, 
         if (confirm) headers['X-Confirmed-Student'] = student.id;
       }
       if (controller.signal.aborted) return;
-      await api(photoPath(student.id, kind), jpeg, controller.signal, headers);
+      await api(photoPath(student.id, kind), jpeg, controller.signal,
+        { headers, credentials: kind === 'childhood' ? 'omit' : 'same-origin' });
       if (!controller.signal.aborted) onSave();
     } catch (e) {
       if (controller.signal.aborted) return;

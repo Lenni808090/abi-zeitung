@@ -68,7 +68,8 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
     setBusy(true); setError(''); setNotice('');
     try {
       if (!editor) payload.browserId ??= await getBrowserId();
-      const saved = await api(editor ? 'profiles?redaktion=1' : 'profiles', payload);
+      const saved = await api(editor ? 'profiles?redaktion=1' : 'profiles', payload, undefined,
+        { credentials: editor ? 'same-origin' : 'omit' });
       live.apply({ ...saved, photos: live.data?.photos }); setDraft(null); setNotice('Steckbrief gespeichert.');
       live.refresh();
       setPending(null);
@@ -131,7 +132,6 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
       {editor && <section className="chapter" aria-labelledby="editorial-profile-title">
         <h2 id="editorial-profile-title">Redaktion</h2>
         <div className="fields">
-          <label>Zuständig<input name="assignee" type="text" maxLength={80} defaultValue={base.assignee} /></label>
           <label>Status<select name="finished" defaultValue={base.finished ? '1' : '0'}>
             <option value="0">Entwurf</option>
             <option value="1">Fertig</option>

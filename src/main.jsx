@@ -15,12 +15,20 @@ function currentView() {
 
 function App() {
   const dialog = useRef(null);
+  const sessionRequest = useRef(null);
+  const sessionChannel = useRef(null);
   const [editorSession, setEditor] = useState(null);
   const editor = editorSession === true;
   const [{ student, opened, prompt }, setView] = useState(currentView);
+  const inPublicProfile = !!student && !opened;
   const [sessionError, setSessionError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
-  const sessionExpired = () => setEditor(false);
+  function changeSession(value) {
+    sessionRequest.current?.abort();
+    setEditor(value);
+    sessionChannel.current?.postMessage('changed');
+  }
+  const sessionExpired = () => changeSession(false);
   const loginOpen = opened && !editor;
   useEffect(() => {
     const restore = () => setView(currentView());
@@ -38,10 +46,32 @@ function App() {
     if (opened && editor) closeRedaktion();
   }, [loginOpen, opened, editor]);
   useEffect(() => {
-    let active = true;
-    api('session').then(data => { if (active) setEditor(current => current ?? data.editor); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('abi-session') : null;
+    sessionChannel.current = channel;
+    function refresh() {
+      sessionRequest.current?.abort();
+      const request = new AbortController();
+      sessionRequest.current = request;
+      api('session', undefined, request.signal).then(({ editor }) => {
+        if (request.signal.aborted) return;
+        // Keep an open public form usable if another tab logs in mid-edit.
+        setEditor(current => current === false && editor && inPublicProfile ? false : editor);
+      }).catch(() => {});
+    }
+    const visible = () => { if (!document.hidden) refresh(); };
+    if (channel) channel.onmessage = refresh;
+    window.addEventListener('focus', visible);
+    window.addEventListener('pageshow', refresh);
+    document.addEventListener('visibilitychange', visible);
+    refresh();
+    return () => {
+      sessionRequest.current?.abort();
+      channel?.close();
+      window.removeEventListener('focus', visible);
+      window.removeEventListener('pageshow', refresh);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [inPublicProfile, opened]);
   function navigate(student, opened = false, prompt = null, replace = false) {
     const url = new URL(window.location.href);
     url.hash = opened ? 'redaktion' : student ? 'steckbrief' : '';
@@ -77,7 +107,7 @@ function App() {
     setSessionError('');
     try {
       await api('logout', {});
-      setEditor(false);
+      changeSession(false);
     } catch (error) {
       setSessionError(error.message);
     } finally {
@@ -104,7 +134,7 @@ function App() {
     <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeRedaktion(); }} aria-labelledby="dialog-title">
       {loginOpen && <><div className="heading-row"><h2 id="dialog-title">Redaktionszugang</h2>
         <button type="button" className="link" onClick={closeRedaktion}>Schließen</button></div>
-        <Login onLogin={() => setEditor(true)} /></>}
+        <Login onLogin={() => changeSession(true)} /></>}
     </dialog>
   </>;
 }

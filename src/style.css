@@ -54,7 +54,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .editorial-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .editorial-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.4fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 1.4fr);
   gap: .8rem 1rem;
   padding: .9rem 0;
   border-bottom: 1px solid var(--line);
@@ -152,7 +152,6 @@ html:has(.photo-dialog[open]) { overflow: hidden; }
   .fields { grid-template-columns: 1fr; }
   .editorial-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .editorial-name { grid-column: 1 / -1; padding-block: .15rem; }
-  .editorial-row > :last-child { grid-column: 1 / -1; }
   nav { gap: .8rem; }
   .wordmark { font-size: 1.35rem; }
   .photo-dialog {

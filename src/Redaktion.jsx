@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { useLiveData } from './useLiveData.js';
+import { normalize } from './normalize.js';
 
 const articleLabels = { missing: 'Text fehlt', draft: 'Entwurf', finished: 'Fertig' };
 
@@ -12,10 +13,10 @@ export function EditorialOverview({ onSelect, onSessionExpired }) {
     if (error?.status === 401) onSessionExpired();
   }, [error, onSessionExpired]);
 
-  const term = query.trim().toLocaleLowerCase('de');
+  const term = normalize(query);
   const visible = data?.filter(row =>
     (!status || row.articleStatus === status) &&
-    [row.name, row.assignee].some(value => value.toLocaleLowerCase('de').includes(term)));
+    normalize(row.name).includes(term));
   const finished = data?.filter(row => row.articleStatus === 'finished').length;
 
   return <>
@@ -28,7 +29,7 @@ export function EditorialOverview({ onSelect, onSessionExpired }) {
       <p className="intro">{finished} von {data.length} Abi-Texten sind fertig.</p>
       <div className="fields editorial-filters">
         <label>Steckbriefe filtern<input type="search" value={query} onChange={event => setQuery(event.target.value)}
-          placeholder="Name oder Zuständigkeit" /></label>
+          placeholder="Vor- oder Nachname" /></label>
         <label>Textstatus<select value={status} onChange={event => setStatus(event.target.value)}>
           <option value="">Alle</option>
           {Object.entries(articleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -38,7 +39,6 @@ export function EditorialOverview({ onSelect, onSessionExpired }) {
       <ul className="editorial-list" aria-label="Steckbriefe der Redaktion">
         {visible.map(row => <li className="editorial-row" key={row.id}>
           <button type="button" className="link editorial-name" onClick={() => onSelect({ id: row.id, name: row.name })}>{row.name}</button>
-          <div><span className="editorial-label">Zuständig</span>{row.assignee || 'Unzugewiesen'}</div>
           <div><span className="editorial-label">Abi-Text</span>{articleLabels[row.articleStatus]}</div>
           <div>
             <span className="editorial-label">Steckbrief und Fotos</span>
