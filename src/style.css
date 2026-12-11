@@ -147,13 +147,18 @@ html:has(.photo-dialog[open]) { overflow: hidden; }
 [role=alert] { color: #912d1a; }
 .link { color: var(--ink); background: transparent; padding: .4rem 0; text-decoration: underline; text-underline-offset: .2em; }
 @media (max-width: 640px) {
+  body { overflow-wrap: anywhere; }
+  .selected-name, dialog .heading-row { flex-wrap: wrap; }
+  dialog .heading-row h2 { font-size: clamp(1.4rem, 6vw, 1.8rem); }
   .mast-inner, main { width: calc(100% - 2rem); }
   .chapter { padding: 1.25rem 0 1.5rem; }
-  .fields { grid-template-columns: 1fr; }
+  .fields, .login { grid-template-columns: minmax(0, 1fr); }
   .editorial-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .editorial-name { grid-column: 1 / -1; padding-block: .15rem; }
   nav { gap: .8rem; }
   .wordmark { font-size: 1.35rem; }
+}
+@media (max-width: 640px), (orientation: landscape) and (max-height: 480px) {
   .photo-dialog {
     inset: 0;
     width: 100%;
