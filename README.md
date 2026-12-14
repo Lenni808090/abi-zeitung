@@ -1,34 +1,60 @@
-# Abizeitung
+# Abizeitung 2027
 
-Eine gemeinsame Seite für den Jahrgang. Über die Namenssuche kann jeder mit dem Link alle Steckbriefe lesen. Beim ersten erfolgreichen Speichern einer Änderung bindet der Server die zufällig erzeugte Browserkennung an den gewählten Schüler. Weitere Änderungen dieses Browsers sind nur für diesen Steckbrief möglich. Die Kennung liegt in IndexedDB und gilt über Tabs und Browserneustarts hinweg, solange die Website-Daten erhalten bleiben. Beim Speichern prüft der Server die Feldgrenzen. Geöffnete Ansichten prüfen alle acht Sekunden und beim Zurückkehren auf Änderungen. Bei gleichzeitig bearbeiteten Fassungen bleiben eigene Eingaben bis zur Konfliktauflösung im Formular. Nach der Anmeldung kann die Redaktion jeden Steckbrief über die Namenssuche öffnen und die Antworten zusammen mit dem Abi-Text über „Steckbrief senden“ speichern. Der Abi-Text ist nur für die Redaktion sichtbar. Passwort und Sitzungen werden im Backend geprüft. Eine Namensauswahl allein bestätigt die Identität eines Schülers nicht.
+Eine Webanwendung für den Abiturjahrgang 2027. Die Schülerinnen und Schüler füllen ihre Steckbriefe aus und laden Kindheitsfotos hoch. Die Redaktion pflegt im geschützten Bereich die längeren Texte und weitere Fotos für die gedruckte Abizeitung.
+
+## Funktionen
+
+- **Steckbriefe** mit Namenssuche, Formular und Wappen passend zum W-Seminar.
+- **Fotos** mit Zuschneidevorschau und Komprimierung im Browser vor dem Hochladen.
+- **Redaktion** mit Anmeldung, Übersicht der Beiträge sowie Entwurfs- und Fertigstatus.
+- **Gleichzeitige Bearbeitung** mit Versionsprüfung beim Speichern. Bei einem Konflikt bleiben die eigenen Eingaben im Formular erhalten.
+
+## Aufbau
+
+| Bereich | Technik |
+| --- | --- |
+| Oberfläche | React, JavaScript und Vite |
+| API | JavaScript-Worker auf Cloudflare Pages ([`server/worker.js`](server/worker.js)) |
+| Datenbank | Cloudflare D1 im Betrieb, SQLite in der lokalen Entwicklung |
+| Tests | Node.js-Testmodul mit Testdaten für Steckbriefe, Redaktionszugriff und parallele Abgaben |
+
+Öffentliche Steckbriefe können von Personen mit Link zur Website gelesen werden. Beim ersten Speichern ordnet die API den Steckbrief einer zufällig erzeugten Browserkennung zu. Weitere Änderungen am eigenen Steckbrief sind über denselben Browser möglich, solange die Kennung in IndexedDB erhalten bleibt. Die Namensauswahl dient der Zuordnung. Der Redaktionsbereich verwendet eine separate Anmeldung. Die API prüft die Sitzung beim Zugriff auf Redaktionstexte und Redaktionsfotos.
 
 ## Lokal ausprobieren
 
-Node.js ab 22.13 verwenden. Unter Windows nutzt der Entwicklungsserver für SQLite bei Bedarf eine zweite installierte Node-Version aus dem Suchpfad.
+Voraussetzung ist Node.js ab 22.13. Die folgenden Befehle gelten für einen **frischen Klon**. Verwende zum Ausprobieren erfundene Namen.
 
 ```sh
 npm ci
+node -e "require('node:fs').mkdirSync('daten', { recursive: true })"
+```
+
+Lege `daten/namen.txt` mit einem vollständigen Namen pro Zeile an, zum Beispiel `Nora Beispiel`. Importiere die Liste und starte Vite.
+
+```sh
+node scripts/roster.js
 npm run dev
 ```
 
-Die lokale Redaktion verwendet das beim ersten API-Aufruf erzeugte Passwort in `daten/redaktion-passwort.txt`. Das Häkchen beim Login gilt für 30 Tage. Der Entwicklungsserver speichert die Steckbriefe in `daten/abi.sqlite`. Für eine neue Installation die Namen in `daten/namen.txt` hinterlegen, einen vollständigen Namen pro Zeile. Mit `node scripts/roster.js` die Importdatei erzeugen und den Entwicklungsserver neu starten. Wiederholte Importe erhalten bestehende Zuordnungen.
+Öffne die Adresse, die Vite im Terminal ausgibt. Die API legt beim ersten Aufruf das lokale Redaktionspasswort in `daten/redaktion-passwort.txt` an. Die lokale Datenbank liegt unter `daten/abi.sqlite`. Der gesamte Ordner `daten/` bleibt lokal und wird von Git ignoriert.
 
-## Online bei Cloudflare
-
-GitHub Actions testet und veröffentlicht Änderungen nach einem Push auf `main`.
-Dafür im GitHub-Repository unter **Settings → Secrets and variables → Actions**
-das Repository-Secret `CLOUDFLARE_API_TOKEN` anlegen. Der Token braucht für
-das Cloudflare-Konto die Berechtigungen **Cloudflare Pages → Edit** und **D1 → Edit**.
-Die bestehende Online-Namensliste und das bei Cloudflare hinterlegte Redaktionspasswort werden bei diesen Updates weiterverwendet.
-
-Das Projekt `abi-zeitung` verwendet Cloudflare Pages und die bereits erstellte D1-Datenbank in der EU. Zur Veröffentlichung im Projektordner ausführen:
+## Tests und Build
 
 ```sh
-npm run online
+node --test server/backend.test.js
+node scripts/build-pages.js
 ```
 
-Die Cloudflare-Anmeldung im Browser bestätigen. Der Befehl baut die Website, importiert die freigegebenen Namen, richtet das geheime Redaktionspasswort ein und veröffentlicht das Frontend samt API. Er prüft anschließend die Startseite, die öffentliche Namenssuche, die Redaktionsanmeldung und den Zugriffsschutz für Abi-Texte. Erst bei erfolgreicher Prüfung erscheint die Meldung **Online geprüft**.
+Der Backendtest verwendet eine temporäre SQLite-Datenbank mit erfundenen Daten. Das Buildskript schreibt die Oberfläche und den Worker nach `dist/`.
 
-Die Produktionsadresse ist https://abi-zeitung.pages.dev. Das zufällig erzeugte Passwort steht lokal in `daten/redaktion-online.txt`. Vor einer erneuten Veröffentlichung diese Datei aufbewahren. Weitere Veröffentlichungen mit derselben Namensliste behalten die Steckbriefe und Redaktionsentwürfe.
+## Veröffentlichung
 
-PDF-Vorschau und Buchexport sind weiterhin geplant.
+Der GitHub-Actions-Workflow für `main` führt den Backendtest aus, baut die Anwendung und veröffentlicht sie bei Cloudflare Pages. Dafür benötigt er das Repository-Secret `CLOUDFLARE_API_TOKEN` mit Schreibrechten für Cloudflare Pages und D1. Die bestehende Online-Namensliste und das hinterlegte Redaktionspasswort bleiben bei einem regulären Update erhalten.
+
+Für die Ersteinrichtung mit Import der Namensliste steht `npm run online` zur Verfügung. Dafür erfolgt die Cloudflare-Anmeldung im Browser. Das Skript prüft nach dem Veröffentlichen die Erreichbarkeit, die Redaktionsanmeldung und den Zugriffsschutz für Abi-Texte.
+
+Die Anwendung läuft auf [abi-zeitung.pages.dev](https://abi-zeitung.pages.dev).
+
+## Geplant
+
+PDF-Vorschau für die Redaktion und Export der Druckvorlage.
