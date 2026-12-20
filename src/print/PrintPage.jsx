@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { nameFilter } from '../normalize.js';
 import { prepareProfile } from './typeset.js';
@@ -37,6 +37,7 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const job = useRef(null);
+  const currentRow = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,6 +72,17 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
   const incomplete = targets.filter(row => !row.ready && !row.errors.length);
   const count = targets.length * (mode === 'pages' ? 2 : 1);
   const busy = progress !== null;
+
+  useLayoutEffect(() => {
+    const row = currentRow.current;
+    if (!row) return;
+    // Keep the preview in place, even when the roster is above it on mobile.
+    const list = row.parentElement;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bounds = row.getBoundingClientRect();
+    if (bounds.top < top) list.scrollTop -= top - bounds.top;
+    else if (bounds.bottom > top + list.clientHeight) list.scrollTop += bounds.bottom - top - list.clientHeight;
+  }, [current, index]);
 
   function select(ids, checked) {
     const next = new Set(selected);
@@ -198,7 +210,8 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
               {!!picked.length && <button className="link" onClick={() => select(selected, false)}>Auswahl leeren</button>}
             </div>
             <ul className="print-roster">
-              {visible.map(row => <li key={row.id} className={row === current ? 'current' : undefined}>
+              {visible.map(row => <li key={row.id} ref={row === current ? currentRow : null}
+                className={row === current ? 'current' : undefined}>
                 <label className="print-check">
                   <input type="checkbox" checked={selected.has(row.id)} aria-label={row.name + ' auswählen'}
                     onChange={e => select([row.id], e.target.checked)} />
