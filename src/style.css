@@ -48,6 +48,8 @@ input[type=date] { min-height: 2.8rem; font-variant-numeric: tabular-nums; color
 .profile-fields { min-width: 0; border: 0; padding: 0; margin: 0; }
 .fields small { font-weight: 400; color: #555b61; }
 .fields .over-limit { color: #912d1a; }
+.fields [aria-invalid=true] { border-color: #912d1a; }
+.fields .print-issue { color: #912d1a; font-size: .9rem; font-weight: 600; }
 textarea { resize: vertical; }
 button { cursor: pointer; border: 0; border-radius: 2px; padding: .65rem 1rem; color: white; background: var(--ink); }
 button:disabled { opacity: .65; cursor: wait; }
@@ -55,7 +57,8 @@ button:disabled { opacity: .65; cursor: wait; }
 .actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 1.3rem; }
 .login { display: grid; gap: 1.4rem; max-width: 28rem; border-top: 1px solid var(--line); padding-top: 1.6rem; }
 .login button { justify-self: start; }
-.editorial-filters { margin-bottom: 1.4rem; }
+.editorial-filters { grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); margin-bottom: 1.4rem; }
+.editorial-issue { color: #912d1a; }
 .editorial-heading { align-items: center; flex-wrap: wrap; }
 .print-link { padding: .65rem 1rem; text-decoration: none; background: var(--ink); color: white; border-radius: 2px; }
 .print-link:hover { background: #315688; }
@@ -161,6 +164,8 @@ html:has(.photo-dialog[open]) { overflow: hidden; }
   .mast-inner, main { width: calc(100% - 2rem); }
   .chapter { padding: 1.25rem 0 1.5rem; }
   .fields, .login { grid-template-columns: minmax(0, 1fr); }
+  .editorial-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .editorial-filters label:first-child { grid-column: 1 / -1; }
   .editorial-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .editorial-name { grid-column: 1 / -1; padding-block: .15rem; }
   nav { gap: .8rem; }

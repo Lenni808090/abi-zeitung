@@ -85,6 +85,9 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const editorSave = 'profiles?redaktion=1';
   const newPath = 'steckbrief?student=' + hyphenatedName.id;
   const submission = {student:hyphenatedName.id, version:null, article:'Erster Abi-Text'};
+  const invalidArticle = await request(editorSave, {...submission, article:'Abi 🎓'}, cookie);
+  assert.equal(invalidArticle.status,400);
+  assert.match(JSON.parse(invalidArticle.body).error, /Netter Versuch.*🎓.*Abi-Text/);
   assert.equal((await request(editorSave, {...submission, article:'a'.repeat(fields.articleLimit + 1)}, cookie)).status,400);
   assert.equal((await request(editorSave, submission)).status,401);
   const created = await request(editorSave, submission, cookie);
@@ -123,6 +126,9 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const edit = { student:ids[0], browserId:browsers[0], ...form, version:before.version, lebensmotto:'Neue Fassung' };
   for (const [key, , limit] of [...fields.questions, ['wohnort', 'Wohnort', fields.townLimit]]) {
     assert.equal((await request('profiles',{...edit,[key]:'a'.repeat(limit+1)})).status,400, key);
+    const invalid = await request('profiles',{...edit,[key]:'Hallo 👩‍🎓'});
+    assert.equal(invalid.status,400, key);
+    assert.match(JSON.parse(invalid.body).error, /Netter Versuch.*👩‍🎓/);
   }
   assert.equal((await request('profiles',edit,cookie)).status,403);
   assert.deepEqual(JSON.parse((await request(publicPath)).body), before);
@@ -254,9 +260,11 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.ok(unsubmitted.missingFields.includes('Geburtstag'));
   assert.ok(!unsubmitted.missingFields.includes('Wohnort'));
   assert.ok(!('article' in unsubmitted));
+  assert.ok(!('answers' in unsubmitted));
   assert.deepEqual(rows.find(row => row.id === photoStudent), {
     id: photoStudent, name:'Fototest', assignee:'', articleStatus:'missing',
     missingFields:['Wohnort','Geburtstag','Bestes Schulerlebnis','Zukunftspläne','Lebensmotto'],
+    profileErrors:[],
     childhoodPhoto:true, editorialPhoto:true
   });
   await cleanup(); child = start();

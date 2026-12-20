@@ -38,6 +38,7 @@ function App() {
   const sessionRequest = useRef(null);
   const sessionChannel = useRef(null);
   const [editorSession, setEditor] = useState(null);
+  const [editorialFilters, setEditorialFilters] = useState({});
   const editor = editorSession === true;
   const [{ student, opened, prompt, printing }, setView] = useState(currentView);
   const publicDrafts = useDrafts(student?.id);
@@ -53,6 +54,9 @@ function App() {
   }, []);
   const sessionExpired = useCallback(() => changeSession(false), [changeSession]);
   const loginOpen = (opened && !editor) || (printing && editorSession === false);
+  useEffect(() => {
+    if (editorSession === false) setEditorialFilters({});
+  }, [editorSession]);
   useEffect(() => {
     if (!unsaved) return;
     function warn(event) {
@@ -194,7 +198,8 @@ function App() {
         </React.Suspense>
         : printing && editorSession === null ? <p role="status">Zugang wird geprüft …</p>
         : editor && !student
-        ? <EditorialOverview onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
+        ? <EditorialOverview filters={editorialFilters} onFiltersChange={setEditorialFilters}
+          onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
         : <ProfileForm student={student} editor={editor} drafts={editor ? editorDrafts : publicDrafts}
           onSelect={navigate} prompt={prompt} onPrint={previewStudent}
           onPrompt={showProfilePrompt} onBack={goBack} onSessionExpired={sessionExpired} />}

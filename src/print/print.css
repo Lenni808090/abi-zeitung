@@ -29,6 +29,7 @@
 .print-roster li { display: flex; gap: .7rem; align-items: center; padding-inline: .75rem; border-bottom: 1px solid #dcdcd4; }
 .print-roster li:hover { background: #eef1f4; }
 .print-roster .current { background: #e1eaf5; box-shadow: inset 3px 0 var(--ink); }
+.print-check { cursor: pointer; }
 .print-roster input { width: 1.12rem; height: 1.12rem; margin: 0; accent-color: var(--ink); flex: none; }
 .print-roster button { color: var(--ink); text-align: left; background: none; flex: 1; padding: .65rem 0; overflow-wrap: anywhere; }
 .print-roster span { display: block; font-size: .84rem; color: #565a60; }
@@ -44,6 +45,11 @@
 .spread-zoom > div+div { overflow: auto; max-height: calc(96dvh - 6rem); }
 .spread-zoom img { display: block; width: 100%; min-width: 64rem; }
 html:has(.spread-zoom[open]) { overflow: hidden; }
+@media (pointer: coarse), (max-width: 960px) {
+  .print-roster li { gap: 0; padding-left: 0; }
+  .print-check { place-items: center; min-width: 44px; min-height: 44px; }
+  .print-pager button { min-width: 44px; min-height: 44px; }
+}
 @media (max-width: 860px) {
   .export-bar { grid-template-columns: 1fr 1.4fr; gap: .75rem; }
   .export-go { grid-column: 1 / -1; }
@@ -58,5 +64,8 @@ html:has(.spread-zoom[open]) { overflow: hidden; }
   .export-go { min-width: 0; }
   .print-controls select { font-size: .93rem; padding-inline: .35rem; }
   .print-heading { font-size: .87rem; }
-  .print-picker label { min-width: 0; }
+  .print-picker > label { min-width: 0; }
+}
+@media (max-width: 359px) {
+  .print-picker { grid-template-columns: minmax(0, 1fr); }
 }

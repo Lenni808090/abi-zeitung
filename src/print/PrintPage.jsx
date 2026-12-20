@@ -5,12 +5,6 @@ import { prepareProfile } from './typeset.js';
 import Preview from './Preview.jsx';
 import './print.css';
 
-const formats = {
-  proof: 'Ansicht · A4 quer',
-  pages: 'Druck · Einzelseiten + 3 mm Beschnitt',
-  spread: 'Druck · Doppelseiten + 3 mm Beschnitt'
-};
-
 function download(book, rows, mode, scope) {
   const who = rows.length === 1 ? rows[0].name.replace(/[^\p{L}\p{N}]+/gu, '-')
     : scope === 'all' ? 'Jahrgang' : 'Auswahl';
@@ -167,7 +161,11 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
             <option value="all">Ganzer Jahrgang ({rows.length})</option>
           </select></label>
           <label>Seitenformat<select value={mode} onChange={event => { setMode(event.target.value); setMessage(''); }}>
-            {Object.entries(formats).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
+            <option value="proof">Ansicht · A4 quer</option>
+            <optgroup label="Druck">
+              <option value="pages">Einzelseiten + 3 mm Beschnitt</option>
+              <option value="spread">Doppelseiten + 3 mm Beschnitt</option>
+            </optgroup>
           </select></label>
           <button className="export-go" disabled={!targets.length || !!invalid.length} onClick={generate}>
             PDF erstellen · {count} {count === 1 ? 'Seite' : 'Seiten'}
@@ -201,8 +199,10 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
             </div>
             <ul className="print-roster">
               {visible.map(row => <li key={row.id} className={row === current ? 'current' : undefined}>
-                <input type="checkbox" checked={selected.has(row.id)} aria-label={row.name + ' auswählen'}
-                  onChange={e => select([row.id], e.target.checked)} />
+                <label className="print-check">
+                  <input type="checkbox" checked={selected.has(row.id)} aria-label={row.name + ' auswählen'}
+                    onChange={e => select([row.id], e.target.checked)} />
+                </label>
                 <button aria-pressed={row === current} onClick={() => show(row.id)}>
                   <strong>{row.name}</strong>
                   <span className={row.errors.length ? 'needs-fix' : row.ready ? 'ready' : ''}>{status(row)}</span>

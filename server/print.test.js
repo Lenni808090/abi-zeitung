@@ -5,7 +5,7 @@ import { inflateSync } from 'node:zlib';
 import fields from '../src/fields.json' with { type: 'json' };
 import type from '../src/print/type.json' with { type: 'json' };
 import { sceneFor, previewSvg } from '../src/print/layout.js';
-import { prepareProfile, logoUrl, code, labels, photoHeight, profileTop, profileBottom, stackedHeadingHeight, mm } from '../src/print/typeset.js';
+import { checkStudentFields, prepareProfile, unsupportedCharacters, logoUrl, code, labels, photoHeight, profileTop, profileBottom, stackedHeadingHeight, mm } from '../src/print/typeset.js';
 import { makeBook } from '../src/print/pdf.js';
 
 const assets = JSON.parse(readFileSync(new URL('../src/print/cmyk.json', import.meta.url), 'utf8'));
@@ -40,12 +40,28 @@ test('Kart layout uses equal panels, both photo slots and the correct subject lo
     const { logo } = prepareProfile({ ...record, answers: { ...record.answers, leistungsfach } });
     const artwork = readFileSync(new URL(logoUrl(logo)));
     assert.ok(artwork.length);
-    if (['Bio', 'Englisch', 'Latein', 'PuG'].includes(leistungsfach)) {
-      assert.match(artwork.toString(), /^<svg\b/);
-      assert.doesNotMatch(artwork.toString(), /<image\b/);
-    }
+    assert.match(artwork.toString(), /^<svg\b/);
+    assert.doesNotMatch(artwork.toString(), /<image\b/);
     assert.equal(inflateSync(Buffer.from(assets.packed[logo], 'base64')).length, 560 * 560 * 4);
     assert.ok(assets.clip[logo]);
+  }
+});
+
+test('Sport and Wirtschaft use the Lightning and Banana Cup logos in preview and PDF', async () => {
+  const cups = { Sport: 'MK8_LightningCuptv.svg', Wirtschaft: 'MK8_BananaCuptv.svg' };
+  const rows = Object.entries(cups).map(([subject, source]) => {
+    const row = prepareProfile({ ...record, id: subject, answers: { ...record.answers, leistungsfach: subject } });
+    const artwork = readFileSync(new URL(logoUrl(row.logo)), 'utf8');
+    assert.ok(artwork.includes(source));
+    assert.ok(artwork.includes(`<title>${subject}</title>`));
+    const url = logoUrl(row.logo);
+    assert.ok(previewSvg({ ...row, shots: [], logoUrl: url }, type).includes(url));
+    return row;
+  });
+  const book = await makeBook(rows, 'spread', assets);
+  const raw = Buffer.from(await book.arrayBuffer());
+  for (const row of rows) {
+    assert.ok(raw.includes(Buffer.from(assets.packed[row.logo], 'base64')));
   }
 });
 
@@ -64,6 +80,20 @@ test('Typical maximum-length responses fit beneath larger photos and every row i
   for (const label of labels) assert.ok(scene.some(a => a.t === label));
   assert.ok(scene.filter(a => a.t && a.x < 140).every(a => a.y > profileTop && a.y < profileBottom));
   assert.ok(profile.fit.heights[4] > profile.fit.heights[5]);
+});
+
+test('Editorial checks use the same student fields, glyphs and space limits as the PDF', () => {
+  assert.deepEqual(unsupportedCharacters('Grüße, A\u0308nne!\n„Schön“ – 10 €'), []);
+  assert.deepEqual(unsupportedCharacters('Klasse 🎓🎓'), ['🎓']);
+  const check = changes => checkStudentFields(record.name, { ...record.answers, ...changes });
+  assert.deepEqual(check({}), { missingFields: [], profileErrors: [] });
+  assert.deepEqual(check({ wohnort: '  ', lebensmotto: '\u200b' }).missingFields, ['Wohnort', 'Lebensmotto']);
+  const invalid = { lebensmotto: 'Keine 🌻', bestes_schulerlebnis: 'Tag\n'.repeat(30) };
+  const result = check(invalid);
+  assert.equal(result.profileErrors.length, 2);
+  assert.deepEqual(result.profileErrors, prepareProfile({ ...record, answers: { ...record.answers, ...invalid } }).errors);
+  const long = { bestes_schulerlebnis: 'Klassenfahrt '.repeat(16) };
+  assert.deepEqual(check(long).profileErrors, prepareProfile({ ...record, answers: { ...record.answers, ...long } }).errors);
 });
 
 test('Stacked question labels have clear vertical separation from answers', () => {

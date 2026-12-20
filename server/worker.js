@@ -1,5 +1,6 @@
 import fields from '../src/fields.json' with { type: 'json' };
 import { searchName } from '../src/normalize.js';
+import { checkStudentFields, textIssues } from '../src/print/typeset.js';
 import { readPhoto } from './photos.js';
 
 class Problem extends Error {
@@ -40,6 +41,10 @@ function answers(body, allowIncomplete = false, previous = {}) {
     data[key] = value;
   }
   return data;
+}
+function validateText(data, article) {
+  const [issue] = Object.values(textIssues(data, article));
+  if (issue) fail(400, issue.message);
 }
 function profileVersion(row, editorial) {
   if (row.answers == null) return null;
@@ -150,16 +155,12 @@ async function route(request, env) {
           photos: { childhood: row.childhood, editorial: row.editorial }
         };
       }));
-    const profileFields = [
-      ['wohnort', 'Wohnort'], ['geburtstag', 'Geburtstag'], ['w_seminar', 'W-Seminar'],
-      ['leistungsfach', 'Leistungsfach'], ...fields.questions
-    ];
     return json(results.map(row => {
       const data = JSON.parse(row.answers ?? '{}');
       return {
         id: row.id, name: row.name, assignee: row.assignee ?? '',
         articleStatus: row.has_article ? (row.finished ? 'finished' : 'draft') : 'missing',
-        missingFields: profileFields.filter(([key]) => !data[key]).map(([, label]) => label),
+        ...checkStudentFields(row.name, data),
         childhoodPhoto: !!row.childhood, editorialPhoto: !!row.editorial
       };
     }));
@@ -195,6 +196,7 @@ async function route(request, env) {
       const data = answers(body, true, JSON.parse(current.answers ?? '{}'));
       const encoded = JSON.stringify(data);
       const article = limited(body.article, fields.articleLimit, 'Abi-Text', current.article ?? '');
+      validateText(data, article);
       const assignee = body.assignee === undefined ? current.assignee ?? '' : string(body.assignee, 80);
       if (body.finished !== undefined && typeof body.finished !== 'boolean') fail(400, 'Bitte prüfe den Status des Abi-Texts.');
       const finished = Number(body.finished ?? !!current.finished);
@@ -218,6 +220,7 @@ async function route(request, env) {
     if (!current) fail(400, 'Bitte wähle deinen Namen aus der Liste.');
     if (current.bound_student && current.bound_student !== id) fail(403, otherProfileMessage);
     const data = answers(body, false, JSON.parse(current.answers ?? '{}'));
+    validateText(data);
     const encoded = JSON.stringify(data);
     const exists = current.answers !== null;
     const version = exists ? await hash(current.answers) : null;

@@ -8,22 +8,31 @@ import { api } from './api.js';
 import { useLiveData } from './useLiveData.js';
 import { getBrowserId } from './browserIdentity.js';
 import fields from './fields.json';
-import { logoUrl, mm, prepareProfile, printQuestions } from './print/typeset.js';
+import { logoUrl, mm, prepareProfile, printQuestions, textIssues } from './print/typeset.js';
 const { subjects } = fields;
 
-function CharacterCount({ value = '', limit }) {
-  return <small className={value.length > limit ? 'over-limit' : undefined}>
-    {value.length} / {limit} Zeichen{value.length > limit && ' · Alter Eintrag über dem neuen Limit'}
-  </small>;
+function TextField({ name, label, value = '', original = '', limit, rows, className, issue }) {
+  const Control = rows ? 'textarea' : 'input';
+  const warningId = issue ? name + '-warning' : undefined;
+  return <label className={className}>{label}
+    <Control name={name} type={rows ? undefined : 'text'} rows={rows}
+      maxLength={Math.max(limit, original.length)} defaultValue={value}
+      aria-invalid={warningId ? true : undefined} aria-describedby={warningId} />
+    {issue && <small role="alert" id={warningId} className="print-issue">{issue.hint}</small>}
+    <small className={value.length > limit ? 'over-limit' : undefined}>
+      {value.length} / {limit} Zeichen{value.length > limit && ' · Alter Eintrag über dem neuen Limit'}
+    </small>
+  </label>;
 }
 
-function PrintHint({ profile, editor }) {
+function PrintHint({ profile, editor, blocked }) {
   const { errors, fit } = profile;
   const tight = fit.sz < 9 * mm || fit.z < 9.5 * mm;
   return <div className="print-hint" role="status">
     {errors.length ? <><strong>Zu wenig Platz oder ungeeignete Zeichen</strong>
       {errors.map(error => <div key={error}>{error}</div>)}
-      <div>Speichern ist möglich. Vor dem PDF-Export bitte korrigieren.</div></>
+      <div>{blocked ? 'Entferne die markierten Zeichen, bevor du speicherst.'
+        : 'Speichern ist möglich. Vor dem PDF-Export bitte korrigieren.'}</div></>
       : tight ? 'Der Platz wird knapp. Die Schrift ist für den Druck schon verkleinert.'
       : editor ? 'Steckbrief und Abi-Text passen ins Drucklayout.' : 'Deine Antworten passen ins Drucklayout.'}
   </div>;
@@ -70,10 +79,21 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
   const article = draft?.values.article ?? base?.article;
   const finished = draft?.values.finished ?? (base?.finished ? '1' : '0');
   const print = base && prepareProfile({ name: student.name, answers, article: editor ? article : '' });
+  const issues = base ? textIssues(answers, editor ? article : undefined) : {};
+  const [firstIssue] = Object.values(issues);
+  const blockedMessage = prompt?.kind === 'characters' ? firstIssue?.message
+    : !editor && prompt?.kind === 'blocked' ? prompt.message : null;
   const conflict = draft && live.data && draft.base.version !== live.data.version;
   useEffect(() => {
     if (editor && live.error?.status === 401) onSessionExpired();
   }, [editor, live.error, onSessionExpired]);
+  useEffect(() => {
+    if (prompt?.kind !== 'characters' || !base) return;
+    if (!firstIssue) { onBack(); return; }
+    const field = form.current.elements.namedItem(firstIssue.name);
+    // Let the browser finish closing the modal and restoring history first.
+    return () => requestAnimationFrame(() => field?.focus());
+  }, [prompt, base, firstIssue?.name, onBack]);
   useEffect(() => {
     if (editor || prompt?.kind !== 'confirm' || pending) {
       skippedPrompt.current = null;
@@ -101,6 +121,11 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
   function submit(event) {
     event.preventDefault();
     if (!form.current || !base || busy || conflict) return;
+    if (firstIssue) {
+      // Only the dialog kind belongs in browser history, never private content.
+      onPrompt({ kind: 'characters' });
+      return;
+    }
     const payload = { ...Object.fromEntries(new FormData(form.current)), student:student.id, version:base.version };
     if (editor) payload.finished = payload.finished === '1';
     save(payload);
@@ -139,7 +164,7 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
         {busy ? 'Wird gespeichert …' : 'Ja, das bin ich. Speichern'}
       </button>
     </ProfileDialog>}
-    {!editor && prompt?.kind === 'blocked' && <ProfileDialog className="blocked-dialog" title="Speichern gesperrt" description={prompt.message} onCancel={onBack}>
+    {blockedMessage && <ProfileDialog className="blocked-dialog" title="Speichern gesperrt" description={blockedMessage} onCancel={onBack}>
       <button type="button" autoFocus onClick={onBack}>Verstanden</button>
     </ProfileDialog>}
     {live.error && <p role="alert">Steckbrief konnte nicht aktualisiert werden. <button className="link" onClick={live.refresh}>Erneut laden</button></p>}
@@ -147,13 +172,13 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
     {base && <PhotoSection student={student} editor={editor} photos={live.data?.photos} refresh={live.refresh}
       prompt={prompt} onPrompt={onPrompt} onBack={onBack}
       onBlocked={message => onPrompt({ kind: 'blocked', message })} onSessionExpired={onSessionExpired} />}
-    {base && <form ref={form} key={`${base.version}:${reset}`} onSubmit={submit} onChange={change}>
+    {base && <form ref={form} key={`${base.version}:${reset}`} noValidate={!!firstIssue} onSubmit={submit} onChange={change}>
       <fieldset disabled={busy} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>
         <div className="fields">
-          <label>Wohnort<input type="text" name="wohnort" maxLength={Math.max(fields.townLimit, base.answers.wohnort?.length ?? 0)} defaultValue={answers.wohnort} />
-            <CharacterCount value={answers.wohnort} limit={fields.townLimit} /></label>
+          <TextField name="wohnort" label="Wohnort" value={answers.wohnort} original={base.answers.wohnort}
+            limit={fields.townLimit} issue={issues.wohnort} />
           <BirthdayField value={answers.geburtstag} />
           <SeminarField initialValue={answers.w_seminar} required={!editor} />
           <div className="subject-field"><label>{editor ? 'Leistungsfach' : 'Leistungsfach *'}<select name="leistungsfach" required={!editor} defaultValue={answers.leistungsfach ?? ''}>
@@ -166,11 +191,10 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
       </section>
       <section className="chapter" aria-labelledby="fragen">
         <h2 id="fragen">{editor ? 'Antworten' : 'Deine Antworten'}</h2>
-        <div className="fields single">{printQuestions.map(([name, label, limit]) => {
-          const props = { name, maxLength: Math.max(limit, base.answers[name]?.length ?? 0), defaultValue: answers[name] };
-          return <label key={name}>{label}<textarea {...props} rows={name === 'bestes_schulerlebnis' ? 3 : 2} />
-            <CharacterCount value={answers[name]} limit={limit} /></label>;
-        })}</div>
+        <div className="fields single">{printQuestions.map(([name, label, limit]) =>
+          <TextField key={name} name={name} label={label} value={answers[name]} original={base.answers[name]}
+            limit={limit} rows={name === 'bestes_schulerlebnis' ? 3 : 2} issue={issues[name]} />
+        )}</div>
       </section>
       {editor && <section className="chapter" aria-labelledby="editorial-profile-title">
         <h2 id="editorial-profile-title">Redaktion</h2>
@@ -179,11 +203,11 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
             <option value="0">Entwurf</option>
             <option value="1">Fertig</option>
           </select></label>
-          <label className="editorial-article">Abi-Text<textarea name="article" rows={10} maxLength={Math.max(fields.articleLimit, base.article?.length ?? 0)} defaultValue={article} />
-            <CharacterCount value={article} limit={fields.articleLimit} /></label>
+          <TextField className="editorial-article" name="article" label="Abi-Text" value={article}
+            original={base.article} limit={fields.articleLimit} rows={10} issue={issues.article} />
         </div>
       </section>}
-      <PrintHint profile={print} editor={editor} />
+      <PrintHint profile={print} editor={editor} blocked={!!firstIssue} />
       {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
         <button type="button" className="link" onClick={discard}>Gespeicherte Fassung übernehmen</button></p>}
       <div className="actions">{error && <span role="alert">{error}</span>}
