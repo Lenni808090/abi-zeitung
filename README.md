@@ -1,5 +1,9 @@
 # Abizeitung 2027
 
+**Projekt in Entwicklung.** Die schematische Vorschau zeigt einen mobilen Steckbrief mit erfundenen Angaben.
+
+![Schematische mobile Vorschau eines Steckbriefs mit Beispieldaten](docs/steckbrief-vorschau.svg)
+
 Eine Webanwendung für den Abiturjahrgang 2027. Die Schülerinnen und Schüler füllen ihre Steckbriefe aus und laden Kindheitsfotos hoch. Die Redaktion pflegt im geschützten Bereich die längeren Texte und weitere Fotos für die gedruckte Abizeitung.
 
 ## Funktionen

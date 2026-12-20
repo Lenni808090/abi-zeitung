@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="500" viewBox="0 0 380 500" role="img" aria-labelledby="title">
+<title id="title">Schematische mobile Vorschau des Abizeitung-Steckbriefs mit erfundenen Daten</title>
+<rect width="380" height="500" rx="8" fill="#faf9f5"/>
+<rect x="0" y="0" width="380" height="5" fill="#213e6c"/>
+<path d="M0 68h380 M22 176h336 M22 243h336 M22 338h336" stroke="#c9c8bf" fill="none"/>
+<g font-family="Georgia, serif" fill="#213e6c">
+<text x="22" y="42" font-size="24" font-weight="bold">Abizeitung 2027</text>
+<text x="22" y="124" font-size="38" fill="#24292c">Steckbriefe</text>
+<text x="22" y="200" font-size="19">Dein Name</text>
+<text x="22" y="269" font-size="19">Kindheitsfoto</text>
+<text x="22" y="365" font-size="19">Zur Person</text>
+</g>
+<g font-family="Segoe UI, sans-serif" font-size="14" fill="#24292c">
+<text x="358" y="43" text-anchor="end" fill="#213e6c">Redaktion</text>
+<text x="22" y="151" fill="#485052">Beispielansicht mit erfundenen Angaben</text>
+<text x="22" y="225" font-weight="bold">Alex Beispiel</text>
+<text x="358" y="225" text-anchor="end" fill="#213e6c">Zur Namenssuche</text>
+<rect x="22" y="282" width="150" height="37" rx="2" fill="#213e6c"/>
+<text x="97" y="306" text-anchor="middle" fill="#fff">Foto hochladen</text>
+<text x="22" y="394" font-weight="600">Wohnort</text>
+<rect x="22" y="404" width="336" height="38" rx="2" fill="#fffefa" stroke="#969a96"/>
+<text x="32" y="428">Musterstadt</text>
+<text x="22" y="475" fill="#485052">Schematische mobile Ansicht</text>
+</g>
+</svg>
