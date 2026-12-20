@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { normalize } from '../normalize.js';
+import { nameFilter } from '../normalize.js';
 import { prepareProfile } from './typeset.js';
 import Preview from './Preview.jsx';
 import './print.css';
@@ -29,14 +29,15 @@ function status(row) {
   return 'Angaben fehlen';
 }
 
-export default function PrintPage({ onSelect, onSessionExpired }) {
+export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
   const [snapshot, setSnapshot] = useState(null);
-  const [currentId, setCurrentId] = useState(() => history.state?.preview);
-  const [selected, setSelected] = useState(new Set());
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('');
-  const [scope, setScope] = useState('one');
-  const [mode, setMode] = useState('proof');
+  const [initial] = useState(() => history.state ?? {});
+  const [currentId, setCurrentId] = useState(initial.preview);
+  const [selected, setSelected] = useState(() => new Set(initial.selected));
+  const [query, setQuery] = useState(initial.query ?? '');
+  const [filter, setFilter] = useState(initial.filter ?? '');
+  const [scope, setScope] = useState(initial.scope ?? 'one');
+  const [mode, setMode] = useState(initial.mode ?? 'proof');
   const [revision, setRevision] = useState(0);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
@@ -63,8 +64,8 @@ export default function PrintPage({ onSelect, onSessionExpired }) {
   }, [revision, onSessionExpired]);
 
   const rows = useMemo(() => (snapshot ?? []).map(prepareProfile), [snapshot]);
-  const term = normalize(query);
-  const visible = rows.filter(row => normalize(row.name).includes(term) && (
+  const matches = nameFilter(query);
+  const visible = rows.filter(row => matches(row.name) && (
     !filter || (filter === 'ready' && row.ready) || (filter === 'open' && !row.ready) ||
     (filter === 'errors' && row.errors.length) || (filter === 'finished' && row.status === 'Fertig')
   ));
@@ -92,7 +93,8 @@ export default function PrintPage({ onSelect, onSessionExpired }) {
     setMessage('');
   }
   function edit(row) {
-    history.replaceState({ ...history.state, preview: row.id }, '');
+    // Restore only the controls on return. Fetch the edited profiles again.
+    history.replaceState({ preview: row.id, selected: [...selected], query, filter, scope, mode }, '');
     onSelect({ id: row.id, name: row.name });
     window.scrollTo(0, 0);
   }
@@ -140,7 +142,7 @@ export default function PrintPage({ onSelect, onSessionExpired }) {
 
   return <>
     <div className="print-heading">
-      <a href="/" className="link">← Zur Redaktion</a>
+      <a href="/" className="link" onClick={onHome}>← Zur Redaktion</a>
       <button className="link" disabled={busy} onClick={() => setRevision(n => n + 1)}>Daten aktualisieren</button>
     </div>
     <div className="print-heading">

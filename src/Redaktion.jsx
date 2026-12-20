@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { useLiveData } from './useLiveData.js';
-import { normalize } from './normalize.js';
+import { nameFilter } from './normalize.js';
 
 const articleLabels = { missing: 'Text fehlt', draft: 'Entwurf', finished: 'Fertig' };
 
@@ -13,10 +13,10 @@ export function EditorialOverview({ onSelect, onSessionExpired }) {
     if (error?.status === 401) onSessionExpired();
   }, [error, onSessionExpired]);
 
-  const term = normalize(query);
+  const matches = nameFilter(query);
   const visible = data?.filter(row =>
     (!status || row.articleStatus === status) &&
-    normalize(row.name).includes(term));
+    matches(row.name));
   const finished = data?.filter(row => row.articleStatus === 'finished').length;
 
   return <>

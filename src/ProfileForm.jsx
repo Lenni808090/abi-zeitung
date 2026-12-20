@@ -43,31 +43,34 @@ function ProfileDialog({ title, description, children, onCancel, className }) {
   </dialog>;
 }
 
-export default function ProfileForm({ student, editor, onSelect, onBack, prompt, onPrompt, onSessionExpired, onPrint }) {
+export default function ProfileForm({ student, editor, drafts, onSelect, onBack, prompt, onPrompt, onSessionExpired, onPrint }) {
   return <>
     <h1>Steckbriefe</h1>
     {!editor && <p className="intro">Du kannst alle Steckbriefe lesen. Wähle zum Speichern deinen eigenen Namen.</p>}
     <NameField selected={student} editor={editor} onSelect={onSelect} onBack={onBack} />
-    {student && <Profile key={student.id + ':' + editor} student={student} editor={editor}
+    {student && <Profile key={student.id + ':' + editor} student={student} editor={editor} drafts={drafts}
       prompt={prompt} onPrompt={onPrompt} onBack={onBack} onSessionExpired={onSessionExpired} onPrint={onPrint} />}
   </>;
 }
 
-function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, onPrint }) {
+function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionExpired, onPrint }) {
   const live = useLiveData('steckbrief?student=' + encodeURIComponent(student.id) + (editor ? '&redaktion=1' : ''));
-  const [draft,setDraft] = useState(null);
-  const [values,setValues] = useState(null);
+  const { draft, update: setDraft } = drafts;
+  const [reset, setReset] = useState(0);
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [pending,setPending] = useState(null);
   const form = useRef(null);
   const skippedPrompt = useRef(null);
-  const base = draft ?? live.data;
-  const answers = (draft && values) || base?.answers;
-  const print = base && prepareProfile({ name: student.name, answers,
-    article: editor ? (draft ? values.article : base.article) : '' });
-  const conflict = draft && live.data && draft.version !== live.data.version;
+  // Verify access again before showing a restored draft. Keep its original
+  // version so changes made while the form was closed still cause a conflict.
+  const base = live.data && (draft?.base ?? live.data);
+  const answers = draft?.values ?? base?.answers;
+  const article = draft?.values.article ?? base?.article;
+  const finished = draft?.values.finished ?? (base?.finished ? '1' : '0');
+  const print = base && prepareProfile({ name: student.name, answers, article: editor ? article : '' });
+  const conflict = draft && live.data && draft.base.version !== live.data.version;
   useEffect(() => {
     if (editor && live.error?.status === 401) onSessionExpired();
   }, [editor, live.error, onSessionExpired]);
@@ -80,6 +83,21 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, 
       onBack();
     }
   }, [editor, prompt, pending, onBack]);
+  function change(event) {
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const original = { ...base.answers, article: base.article, finished: base.finished ? '1' : '0' };
+    const changed = Object.entries(values).some(([name, value]) => value !== (original[name] ?? ''));
+    setDraft(changed ? { base, values } : null);
+    setPending(null);
+    setError('');
+    setNotice('');
+  }
+  function discard() {
+    setDraft(null);
+    setPending(null);
+    setError('');
+    setReset(n => n + 1);
+  }
   function submit(event) {
     event.preventDefault();
     if (!form.current || !base || busy || conflict) return;
@@ -129,20 +147,16 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, 
     {base && <PhotoSection student={student} editor={editor} photos={live.data?.photos} refresh={live.refresh}
       prompt={prompt} onPrompt={onPrompt} onBack={onBack}
       onBlocked={message => onPrompt({ kind: 'blocked', message })} onSessionExpired={onSessionExpired} />}
-    {base && <form ref={form} key={base.version ?? 'neu'}
-      onSubmit={submit} onChange={event => {
-        setValues(Object.fromEntries(new FormData(event.currentTarget)));
-        setDraft(base); setPending(null); setError(''); setNotice('');
-      }}>
+    {base && <form ref={form} key={`${base.version}:${reset}`} onSubmit={submit} onChange={change}>
       <fieldset disabled={busy} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>
         <div className="fields">
-          <label>Wohnort<input type="text" name="wohnort" maxLength={Math.max(fields.townLimit, base.answers.wohnort?.length ?? 0)} defaultValue={base.answers.wohnort} />
+          <label>Wohnort<input type="text" name="wohnort" maxLength={Math.max(fields.townLimit, base.answers.wohnort?.length ?? 0)} defaultValue={answers.wohnort} />
             <CharacterCount value={answers.wohnort} limit={fields.townLimit} /></label>
-          <BirthdayField value={base.answers.geburtstag} />
-          <SeminarField initialValue={base.answers.w_seminar} required={!editor} />
-          <div className="subject-field"><label>{editor ? 'Leistungsfach' : 'Leistungsfach *'}<select name="leistungsfach" required={!editor} defaultValue={base.answers.leistungsfach ?? ''}>
+          <BirthdayField value={answers.geburtstag} />
+          <SeminarField initialValue={answers.w_seminar} required={!editor} />
+          <div className="subject-field"><label>{editor ? 'Leistungsfach' : 'Leistungsfach *'}<select name="leistungsfach" required={!editor} defaultValue={answers.leistungsfach ?? ''}>
             <option value="" disabled={!editor}>Bitte wählen</option>
             {subjects.map(s => <option key={s}>{s}</option>)}
           </select><small>Bestimmt das Wappen im Steckbrief.</small></label>
@@ -153,7 +167,7 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, 
       <section className="chapter" aria-labelledby="fragen">
         <h2 id="fragen">{editor ? 'Antworten' : 'Deine Antworten'}</h2>
         <div className="fields single">{printQuestions.map(([name, label, limit]) => {
-          const props = { name, maxLength: Math.max(limit, base.answers[name]?.length ?? 0), defaultValue: base.answers[name] };
+          const props = { name, maxLength: Math.max(limit, base.answers[name]?.length ?? 0), defaultValue: answers[name] };
           return <label key={name}>{label}<textarea {...props} rows={name === 'bestes_schulerlebnis' ? 3 : 2} />
             <CharacterCount value={answers[name]} limit={limit} /></label>;
         })}</div>
@@ -161,19 +175,22 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, 
       {editor && <section className="chapter" aria-labelledby="editorial-profile-title">
         <h2 id="editorial-profile-title">Redaktion</h2>
         <div className="fields">
-          <label>Status<select name="finished" defaultValue={base.finished ? '1' : '0'}>
+          <label>Status<select name="finished" defaultValue={finished}>
             <option value="0">Entwurf</option>
             <option value="1">Fertig</option>
           </select></label>
-          <label className="editorial-article">Abi-Text<textarea name="article" rows={10} maxLength={Math.max(fields.articleLimit, base.article?.length ?? 0)} defaultValue={base.article} />
-            <CharacterCount value={draft ? values.article : base.article} limit={fields.articleLimit} /></label>
+          <label className="editorial-article">Abi-Text<textarea name="article" rows={10} maxLength={Math.max(fields.articleLimit, base.article?.length ?? 0)} defaultValue={article} />
+            <CharacterCount value={article} limit={fields.articleLimit} /></label>
         </div>
       </section>}
       <PrintHint profile={print} editor={editor} />
       {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
-        <button type="button" className="link" onClick={() => { setDraft(null); setError(''); }}>Gespeicherte Fassung übernehmen</button></p>}
+        <button type="button" className="link" onClick={discard}>Gespeicherte Fassung übernehmen</button></p>}
       <div className="actions">{error && <span role="alert">{error}</span>}
         <span role="status">{notice}</span>
+        {draft && !conflict && <button type="button" className="link" onClick={() => {
+          if (window.confirm('Ungespeicherte Änderungen an diesem Steckbrief verwerfen?')) discard();
+        }}>Änderungen verwerfen</button>}
         {editor && !draft && <button type="button" className="link" onClick={onPrint}>PDF-Vorschau</button>}
         <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : editor ? 'Speichern' : 'Steckbrief senden'}</button></div>
       </fieldset>

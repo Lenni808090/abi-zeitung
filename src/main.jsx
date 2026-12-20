@@ -16,6 +16,23 @@ function currentView() {
   return { student, opened, prompt, printing };
 }
 
+// Keep unsaved forms in this tab only, separate from persisted browser history.
+function useDrafts(id) {
+  const [items, setItems] = useState({});
+  const draft = items[id];
+  function update(next) {
+    setItems(current => {
+      if (next) return { ...current, [id]: next };
+      // A save can finish after the user has left and started another edit.
+      if (!draft || current[id] !== draft) return current;
+      const copy = { ...current };
+      delete copy[id];
+      return copy;
+    });
+  }
+  return { draft, update, any: Object.keys(items).length > 0, clear: () => setItems({}) };
+}
+
 function App() {
   const dialog = useRef(null);
   const sessionRequest = useRef(null);
@@ -23,6 +40,9 @@ function App() {
   const [editorSession, setEditor] = useState(null);
   const editor = editorSession === true;
   const [{ student, opened, prompt, printing }, setView] = useState(currentView);
+  const publicDrafts = useDrafts(student?.id);
+  const editorDrafts = useDrafts(student?.id);
+  const unsaved = publicDrafts.any || editorDrafts.any;
   const inPublicProfile = !!student && !opened;
   const [sessionError, setSessionError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
@@ -33,6 +53,15 @@ function App() {
   }, []);
   const sessionExpired = useCallback(() => changeSession(false), [changeSession]);
   const loginOpen = (opened && !editor) || (printing && editorSession === false);
+  useEffect(() => {
+    if (!unsaved) return;
+    function warn(event) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
   useEffect(() => {
     const restore = () => setView(currentView());
     window.addEventListener('popstate', restore);
@@ -82,10 +111,17 @@ function App() {
   function navigate(student, opened = false, prompt = null, replace = false) {
     const url = new URL(window.location.href);
     url.hash = opened ? 'redaktion' : student ? 'steckbrief' : '';
-    const view = { student, opened, prompt };
+    const view = { student, opened, prompt, fromPrint: !!(printing && student) };
     if (replace) window.history.replaceState(view, '', url);
     else window.history.pushState(view, '', url);
     setView(view);
+  }
+  function goHome(event) {
+    // A full reload via either home link would discard this tab's drafts.
+    if (!unsaved || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(null);
+    window.scrollTo(0, 0);
   }
   function showProfilePrompt(nextPrompt) {
     const current = currentView();
@@ -93,6 +129,7 @@ function App() {
     navigate(student, false, nextPrompt, !!current.prompt);
   }
   function previewStudent() {
+    if (window.history.state?.fromPrint) return window.history.back();
     window.history.pushState({ preview: student.id }, '', '#druck');
     setView(currentView());
     window.scrollTo(0, 0);
@@ -100,6 +137,10 @@ function App() {
   function goBack() {
     const current = currentView();
     if (current.student?.id === student?.id && !current.opened && current.prompt?.kind === prompt?.kind) {
+      // After logout the previous entry can be the protected PDF export.
+      if (!current.prompt && !editor && window.history.state?.fromPrint) {
+        return navigate(null, false, null, true);
+      }
       window.history.back();
     }
   }
@@ -115,10 +156,12 @@ function App() {
     }
   }
   async function logout() {
+    if (editorDrafts.any && !window.confirm('Abmelden und alle ungespeicherten Änderungen der Redaktion in diesem Tab verwerfen?')) return;
     setLoggingOut(true);
     setSessionError('');
     try {
       await api('logout', {});
+      editorDrafts.clear();
       if (printing) navigate(null, false, null, true);
       changeSession(false);
     } catch (error) {
@@ -129,7 +172,7 @@ function App() {
   }
   return <>
     <header className="masthead"><div className="mast-inner">
-      <a className="mast-brand" href="/" aria-label="Abizeitung – zur Startseite">
+      <a className="mast-brand" href="/" onClick={goHome} aria-label="Abizeitung – zur Startseite">
         <span className="mast-credit">brought to you by <strong>Leonard Inc.</strong></span>
         <span className="wordmark"><i aria-hidden="true" />Abizeitung</span>
       </a>
@@ -139,14 +182,21 @@ function App() {
     </div></header>
     <main id="steckbrief" className={printing && editor ? 'print-main' : undefined}>
       {editor && sessionError && <p role="alert">{sessionError}</p>}
+      {editorSession === false && editorDrafts.draft && <p role="alert">
+        Die Redaktionssitzung ist beendet. Melde dich über „Redaktion“ erneut an, um deinen Entwurf in diesem Tab fortzusetzen.
+      </p>}
+      {editor && publicDrafts.draft && <p role="status">
+        Deine ungespeicherten Eingaben im öffentlichen Steckbrief sind nach dem Abmelden in diesem Tab wieder da.
+      </p>}
       {printing && editor
         ? <React.Suspense fallback={<p role="status">Druckvorlage wird geladen …</p>}>
-          <PrintPage onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
+          <PrintPage onSelect={selected => navigate(selected)} onHome={goHome} onSessionExpired={sessionExpired} />
         </React.Suspense>
         : printing && editorSession === null ? <p role="status">Zugang wird geprüft …</p>
         : editor && !student
         ? <EditorialOverview onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
-        : <ProfileForm student={student} editor={editor} onSelect={navigate} prompt={prompt} onPrint={previewStudent}
+        : <ProfileForm student={student} editor={editor} drafts={editor ? editorDrafts : publicDrafts}
+          onSelect={navigate} prompt={prompt} onPrint={previewStudent}
           onPrompt={showProfilePrompt} onBack={goBack} onSessionExpired={sessionExpired} />}
     </main>
     <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeRedaktion(); }} aria-labelledby="dialog-title">

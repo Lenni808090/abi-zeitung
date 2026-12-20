@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { maxPhotoBytes } from '../src/photoSettings.js';
 import fields from '../src/fields.json' with { type: 'json' };
+import { nameFilter, normalize } from '../src/normalize.js';
 
 const childhoodPhoto = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAFAAQBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z', 'base64');
 const editorialPhoto = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAEAAMBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z', 'base64');
@@ -22,7 +23,10 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const ids = Array.from({length:100}, () => crypto.randomUUID());
   const hyphenatedName = {id:crypto.randomUUID(), name:'Testname Schulz-Meier'};
   const photoStudent = crypto.randomUUID();
-  const roster = ids.map((id,i) => `INSERT OR IGNORE INTO students VALUES ('${id}','Test ${i}','test ${i}');`);
+  const roster = ids.map((id,i) => {
+    const name = ['Änne Test', 'Zora Test'][i] ?? 'Test ' + i;
+    return `INSERT OR IGNORE INTO students VALUES ('${id}','${name}','${normalize(name)}');`;
+  });
   roster.push(`INSERT OR IGNORE INTO students VALUES ('${hyphenatedName.id}','${hyphenatedName.name}','testname schulz-meier');`);
   roster.push(`INSERT OR IGNORE INTO students VALUES ('${photoStudent}','Fototest','fototest');`);
   writeFileSync(join(cwd,'daten/namen.sql'), roster.join('\n'));
@@ -46,10 +50,16 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   }
   const matches = JSON.parse((await request('names?q=test')).body);
   assert.equal(matches.length,8);
+  assert.equal(matches[0].name, 'Änne Test');
   assert.deepEqual(Object.keys(matches[0]),['id','name']);
-  for (const q of ['Meier', 'Schulz-Meier', 'Schulz Meier', 'Schulz‑Meier']) {
+  for (const q of ['Meier', 'Schulz-Meier', 'Schulz Meier', 'Schulz‑Meier', 'MEI  sch', 'Testname Meier']) {
     assert.deepEqual(JSON.parse((await request('names?q=' + encodeURIComponent(q))).body), [hyphenatedName]);
+    assert.ok(nameFilter(q)(hyphenatedName.name));
   }
+  assert.ok(nameFilter('anne')(matches[0].name));
+  assert.ok(nameFilter('eier')(hyphenatedName.name));
+  assert.ok(nameFilter('')(hyphenatedName.name));
+  assert.ok(!nameFilter('Schulz Müller')(hyphenatedName.name));
   assert.equal((await request('profiles')).status,404);
   assert.equal((await request('login',{password:'falsch'})).status,401);
   const form = { w_seminar:'Sport - Trainingslehre',leistungsfach:'Sport' };
@@ -231,6 +241,8 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal(print.headers['cache-control'],'no-store');
   const book = JSON.parse(print.body);
   assert.equal(book.length, rows.length);
+  assert.equal(rows[0].name, 'Änne Test');
+  assert.equal(rows.at(-1).name, 'Zora Test');
   assert.deepEqual(book.map(row => row.id),rows.map(row => row.id));
   assert.equal(book.find(row => row.id === ids[0]).article,article);
   assert.ok(book.find(row => row.id === photoStudent).photos.editorial);

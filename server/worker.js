@@ -1,5 +1,5 @@
 import fields from '../src/fields.json' with { type: 'json' };
-import { normalize } from '../src/normalize.js';
+import { searchName } from '../src/normalize.js';
 import { readPhoto } from './photos.js';
 
 class Problem extends Error {
@@ -121,12 +121,12 @@ async function route(request, env) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'Ungültige Eingabe.');
   }
   if (request.method === 'GET' && path === '/api/names') {
-    const term = normalize(string(url.searchParams.get('q') || '', 120).replace(/[-‐‑]/g, ' '));
+    const term = searchName(string(url.searchParams.get('q') || '', 120));
     if (term.length < 2) return json([]);
     const words = term.split(' ').map(w => '% ' + w.replace(/[!%_]/g, '!$&') + '%');
     const search = "(' ' || replace(replace(replace(search, '-', ' '), '‐', ' '), '‑', ' '))";
     const where = words.map(() => search + " LIKE ? ESCAPE '!'").join(' AND ');
-    return json((await query('SELECT id, name FROM students WHERE ' + where + ' ORDER BY name LIMIT 8', ...words).all()).results);
+    return json((await query('SELECT id, name FROM students WHERE ' + where + ' ORDER BY search, name LIMIT 8', ...words).all()).results);
   }
   if (request.method === 'GET' && (path === '/api/editorial' || path === '/api/print')) {
     if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
@@ -139,7 +139,7 @@ async function route(request, env) {
       LEFT JOIN profiles p ON p.student=s.id
       LEFT JOIN photos childhood ON childhood.student=s.id AND childhood.kind='childhood'
       LEFT JOIN photos editorial ON editorial.student=s.id AND editorial.kind='editorial'
-      ORDER BY s.name COLLATE NOCASE, s.id
+      ORDER BY s.search, s.name
     `).all();
     // One consistent text snapshot. Photos are streamed separately, by version.
       if (print) return json(results.map(row => {
