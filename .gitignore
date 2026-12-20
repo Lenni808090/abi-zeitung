@@ -9,3 +9,10 @@ __pycache__/
 
 /.wrangler/
 /.dev.vars*
+
+# Lokale Gestaltungsentwürfe und exportierte Druckvorlagen.
+# Die von der Website verwendeten Logos und Layoutdaten liegen in src/print/.
+/Abizeitung-Layout/
+/Cup-Logos/
+/Abizeitung-Website-Plan.md
+/stil.css

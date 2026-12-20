@@ -21,11 +21,6 @@
   ],
   "questions": [
     [
-      "lieblingscharakter",
-      "Lieblingscharakter",
-      50
-    ],
-    [
       "bestes_schulerlebnis",
       "Bestes Schulerlebnis",
       220
@@ -33,12 +28,12 @@
     [
       "zukunftsplaene",
       "Zukunftspläne",
-      120
+      140
     ],
     [
       "lebensmotto",
       "Lebensmotto",
-      100
+      90
     ]
   ]
 }

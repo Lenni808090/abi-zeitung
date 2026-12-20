@@ -2,9 +2,14 @@ import fields from '../fields.json' with { type: 'json' };
 import widths from './widths.json' with { type: 'json' };
 
 export const mm = 25.4 / 72;
-export const printQuestions = ['bestes_schulerlebnis', 'zukunftsplaene', 'lebensmotto', 'lieblingscharakter']
-  .map(key => fields.questions.find(([name]) => name === key));
+export const printQuestions = fields.questions;
 export const labels = ['Name', 'Wohnort', 'Geburtstag', 'W-Seminar', ...printQuestions.map(([, label]) => label)];
+export const photoHeight = 80;
+export const profileTop = 112.8;
+export const profileBottom = 177;
+export const stackedHeadingHeight = 3.5;
+const weights = [0.35, 0.35, 0.2, 0.6, 3.2, 1.8, 1.2];
+const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
 
 // The embedded fonts use WinAnsi. Reject unsupported glyphs before writing PDF text.
 const encoding = Array.from({ length: 256 }, (_, i) => i >= 128 && i < 160
@@ -67,18 +72,20 @@ export function prepareProfile(row) {
     if (invalid.length) errors.push(`${labels[i] ?? 'Abi-Text'} enthält nicht druckbare Zeichen (${invalid.slice(0, 6).join(' ')}).`);
   });
 
-  let rows, sz, dy, extra;
+  let rows, sz, dy, extra, heights;
   for (let step = 0; step <= 12; step++) {
     sz = (10.2 - .15 * step) * mm;
     dy = sz * 1.14;
-    rows = answers.map((value, i) => wrap(value, i === 0 ? 'A' : 'B', sz, 82.5));
-    extra = 66.5 - rows.reduce((h, lines) => h + lines.length * dy + 1.5, 0);
+    rows = answers.map((value, i) => wrap(value, i === 0 ? 'A' : 'B', sz, i < 4 ? 82.5 : 122));
+    heights = rows.map((lines, i) => lines.length * dy + 1 + (i >= 4 ? stackedHeadingHeight : 0));
+    extra = profileBottom - profileTop - heights.reduce((sum, height) => sum + height, 0);
     if (extra >= 0) break;
   }
   if (extra < 0) {
     const count = Math.ceil(-extra / dy);
     errors.push(`Steckbrief um ${count} ${count === 1 ? 'Zeile' : 'Zeilen'} kürzen.`);
   }
+  heights = heights.map((height, i) => height + Math.max(0, extra) * weights[i] / weightSum);
   let story, max, z, lh;
   for (let step = 0; step <= 15; step++) {
     z = (11.5 - step * .2) * mm;
@@ -90,5 +97,5 @@ export function prepareProfile(row) {
   const over = story.length - max;
   if (over > 0) errors.push(`Abi-Text um ${over} ${over === 1 ? 'Zeile' : 'Zeilen'} kürzen.`);
   return { id, name, logo, photos, missing, status, errors, ready: status === 'Fertig' && !missing.length && !errors.length,
-    fit: { rows, sz, dy, extra, story, max, z, lh } };
+    fit: { rows, sz, dy, extra, heights, story, max, z, lh } };
 }

@@ -136,12 +136,14 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const legacyDb = new DatabaseSync(join(cwd, 'daten/abi.sqlite'));
   try {
     legacyDb.prepare('UPDATE profiles SET assignee=? WHERE student=?').run(legacyAssignee, ids[1]);
-    const oldAnswers = { ...form, bestes_schulerlebnis: 'A'.repeat(450) };
+    const oldAnswers = { ...form, bestes_schulerlebnis: 'A'.repeat(450), lieblingscharakter: 'Altbestand' };
     legacyDb.prepare('UPDATE profiles SET answers=?, article=? WHERE student=?')
       .run(JSON.stringify(oldAnswers), 'B'.repeat(3300), ids[2]);
   } finally { legacyDb.close(); }
   const old = JSON.parse((await request('steckbrief?student='+ids[2]+'&redaktion=1',undefined,cookie)).body);
   assert.equal(old.answers.bestes_schulerlebnis.length,450);
+  assert.ok(!('lieblingscharakter' in old.answers));
+  assert.ok(!('lieblingscharakter' in JSON.parse((await request('print', undefined, cookie)).body).find(row => row.id === ids[2]).answers));
   const shorten = { ...old.answers, version: old.version, student:ids[2], article:old.article.slice(0,2900) };
   assert.equal((await request(editorSave, {...shorten, bestes_schulerlebnis:'A'.repeat(451)},cookie)).status,400);
   assert.equal((await request(editorSave, shorten,cookie)).status,200);
@@ -242,7 +244,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.ok(!('article' in unsubmitted));
   assert.deepEqual(rows.find(row => row.id === photoStudent), {
     id: photoStudent, name:'Fototest', assignee:'', articleStatus:'missing',
-    missingFields:['Wohnort','Geburtstag','Lieblingscharakter','Bestes Schulerlebnis','Zukunftspläne','Lebensmotto'],
+    missingFields:['Wohnort','Geburtstag','Bestes Schulerlebnis','Zukunftspläne','Lebensmotto'],
     childhoodPhoto:true, editorialPhoto:true
   });
   await cleanup(); child = start();

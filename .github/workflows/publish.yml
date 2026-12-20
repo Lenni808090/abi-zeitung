@@ -22,8 +22,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - name: Backend testen
-        run: node --test server/backend.test.js
+      - name: Backend und Drucklayout testen
+        run: node --test server/backend.test.js server/print.test.js
       - name: Website und API bauen
         run: node scripts/build-pages.js
       - name: Datenbank vorbereiten und Website veröffentlichen

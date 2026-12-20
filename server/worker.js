@@ -142,11 +142,14 @@ async function route(request, env) {
       ORDER BY s.name COLLATE NOCASE, s.id
     `).all();
     // One consistent text snapshot. Photos are streamed separately, by version.
-    if (print) return json(results.map(row => ({
-      id: row.id, name: row.name, answers: JSON.parse(row.answers ?? '{}'),
-      article: row.article ?? '', finished: !!row.finished,
-      photos: { childhood: row.childhood, editorial: row.editorial }
-    })));
+      if (print) return json(results.map(row => {
+        const stored = JSON.parse(row.answers ?? '{}');
+        return {
+          id: row.id, name: row.name, answers: row.answers ? answers(stored, true, stored) : {},
+          article: row.article ?? '', finished: !!row.finished,
+          photos: { childhood: row.childhood, editorial: row.editorial }
+        };
+      }));
     const profileFields = [
       ['wohnort', 'Wohnort'], ['geburtstag', 'Geburtstag'], ['w_seminar', 'W-Seminar'],
       ['leistungsfach', 'Leistungsfach'], ...fields.questions

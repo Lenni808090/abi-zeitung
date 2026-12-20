@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { previewSvg } from './layout.js';
 import { fetchPhoto } from './photos.js';
-import { logoUrl } from './typeset.js';
+import { logoUrl, photoHeight } from './typeset.js';
 import type from './type.json' with { type: 'json' };
 
 function dataUrl(blob) {
@@ -20,7 +20,7 @@ async function renderPreview(row, signal) {
     if (!row.photos[kind]) return null;
     const blob = await fetchPhoto(row, kind, signal);
     const bitmap = await createImageBitmap(blob);
-    const ppi = Math.round(bitmap.height * 25.4 / 76);
+    const ppi = Math.round(bitmap.height * 25.4 / photoHeight);
     bitmap.close();
     return { url: await dataUrl(blob), ppi };
   }));

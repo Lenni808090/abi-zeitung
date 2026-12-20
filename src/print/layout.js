@@ -1,6 +1,6 @@
 // Vector artwork from the Kart editor. All positions are in millimetres.
 // Both the preview and the PDF renderer consume these same drawing commands.
-import { labels, mm } from './typeset.js';
+import { labels, mm, photoHeight, profileTop, profileBottom, stackedHeadingHeight } from './typeset.js';
 
 export const P={
  peach:'FFCA8D',skinShade:'EF9456',ice:'D8E9FC',metal:'D4E1EF',kartBlue:'0069ED',kartShade:'173CAC',tongue:'F94966',
@@ -8,7 +8,7 @@ export const P={
  field:'E5EFF5',line:'A7C6D9',road:'364C67',grey:'7F9DB2',blue:'175C9C',pine:'006065',grass:'67BD52',lime:'AFD955',tree:'079261',green:'2AAB68',black:'151D2C'
 };
 export const num = v => Math.round(v*10000)/10000;
-const photos=[[10,20,60.8,76],[79.5,20,57,76]];
+const photos=[[9.5,16.8,photoHeight*4/5,photoHeight],[76.5,16.8,photoHeight*3/4,photoHeight]];
 export function sceneFor(data, DATA){
  const scene=[];
  const path=(p,c='',s='',w=0)=>scene.push({p,c,s,w});
@@ -202,25 +202,26 @@ export function sceneFor(data, DATA){
  checks(-9.65,-4.9,17,5,2.45,'navy','white',.25);
  checks(269.25,-4.9,17,5,2.45,'navy','white',.25);
  // Carry the badge on the photo divider
- rect(10,98.1,126.5,7.15,'navy');
- checks(10,98.1,10,3,2.38,'white','navy',0);checks(112.7,98.1,10,3,2.38,'navy','white',0);
+ rect(10,99,126.5,7.15,'navy');
+ checks(10,99,10,3,2.38,'white','navy',0);checks(112.7,99,10,3,2.38,'navy','white',0);
  for(let i=0;i<3;i++)for(let side of [-1,1]){
   const a=side<0?50.1+i*3.1:97.95-i*3.1;
-  poly([a,98.1,a+2.2,98.1,a+2.2-side*2.1,105.25,a-side*2.1,105.25],['white','red','yellow'][i])
+  poly([a,99,a+2.2,99,a+2.2-side*2.1,106.15,a-side*2.1,106.15],['white','red','yellow'][i])
  }
- if(data.logo)img(75.15-15.7,78.9,31.4,31.4,'logo');
+ if(data.logo)img(75.15-12.5,87.6,25,25,'logo');
 
- const { rows, sz, dy, extra, story, max, z, lh } = data.fit;
- const weights=[1,.5,.5,.7,2.8,1.65,1.55,1.3];
- let y=109.5;
- for(let i=0;i<8;i++){
-  let h=rows[i].length*dy+1.5+Math.max(0,extra)*weights[i]/10;
-  if(y+h>180)break;
-  let bl=y+(h-dy*rows[i].length)/2+dy*.76;
+ const { rows, sz, dy, heights, story, max, z, lh } = data.fit;
+ let y=profileTop;
+ for(let i=0;i<rows.length;i++){
+  const h=heights[i];
+  if(y+h>profileBottom+.001)break;
+  const stacked=i>=4;
+  const head=stacked?stackedHeadingHeight:0;
+  const bl=y+(h-head-dy*rows[i].length)/2+dy*.76;
   text(12.1,bl,labels[i],'A',9.7*mm,'navy',.075);
-  rows[i].forEach((t,j)=>text(51.5,bl+dy*j,t,i===0?'A':'B',sz,'k'));
+  rows[i].forEach((t,j)=>text(stacked?12.1:51.5,bl+head+dy*j,t,i===0?'A':'B',sz,'k'));
   y+=h;
-  if(i<7)line(11.6,y,135,y,'line',.175)
+  if(i<rows.length-1)line(11.6,y,135,y,'line',.175)
  }
  story.slice(0,max).forEach((t,i)=>text(165.6,23.1+i*lh,t,'C',z,'k'));
  return scene;

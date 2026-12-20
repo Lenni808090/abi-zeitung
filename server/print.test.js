@@ -5,7 +5,7 @@ import { inflateSync } from 'node:zlib';
 import fields from '../src/fields.json' with { type: 'json' };
 import type from '../src/print/type.json' with { type: 'json' };
 import { sceneFor, previewSvg } from '../src/print/layout.js';
-import { prepareProfile, logoUrl, code } from '../src/print/typeset.js';
+import { prepareProfile, logoUrl, code, labels, photoHeight, profileTop, profileBottom, mm } from '../src/print/typeset.js';
 import { makeBook } from '../src/print/pdf.js';
 
 const assets = JSON.parse(readFileSync(new URL('../src/print/cmyk.json', import.meta.url), 'utf8'));
@@ -27,12 +27,35 @@ test('Kart layout uses equal panels, both photo slots and the correct subject lo
   assert.equal(frames.length, 2);
   assert.deepEqual(frames[0].p.map(([m, x, y]) => x == null ? [m] : [m, x + 150.5, y]), frames[1].p);
   assert.deepEqual(scene.filter(a => a.id).map(a => a.id), ['P0','P1','logo']);
+  const [child, editorial] = scene.filter(a => a.id?.startsWith('P'));
+  assert.ok(child.h > 76 && child.h === photoHeight);
+  assert.equal(child.w / child.h, 4 / 5);
+  assert.equal(editorial.w / editorial.h, 3 / 4);
+  assert.ok(child.x + child.w < editorial.x);
+  assert.ok(!scene.some(a => a.t === 'Lieblingscharakter' || a.t === 'Toad'));
   assert.ok(scene.some(a => a.t === '12.07.2008'));
   for (const leistungsfach of fields.subjects) {
     const { logo } = prepareProfile({ ...record, answers: { ...record.answers, leistungsfach } });
     assert.ok(readFileSync(new URL(logoUrl(logo))).length);
     assert.ok(assets.packed[logo] && assets.clip[logo]);
   }
+});
+
+test('Typical maximum-length responses fit beneath larger photos and every row is rendered', () => {
+  const answers = { ...record.answers, wohnort: 'Neukirchen beim Heiligen Blut' };
+  for (const [key, , limit] of fields.questions) {
+    answers[key] = ('Unsere gemeinsame Zeit mit Freunden und vielen schönen Erinnerungen. '.repeat(8)).slice(0, limit);
+  }
+  const profile = prepareProfile({ ...record, answers, photos: { childhood: 'v1', editorial: 'v2' } });
+  assert.deepEqual(profile.errors, []);
+  assert.equal(profile.ready, true);
+  assert.ok(profile.fit.sz >= 9 * mm);
+  assert.equal(profile.fit.rows.length, 7);
+  assert.ok(Math.abs(profile.fit.heights.reduce((a,b) => a+b,0) - (profileBottom-profileTop)) < .001);
+  const scene = sceneFor({ ...profile, shots: [true,true] }, type);
+  for (const label of labels) assert.ok(scene.some(a => a.t === label));
+  assert.ok(scene.filter(a => a.t && a.x < 140).every(a => a.y > profileTop && a.y < profileBottom));
+  assert.ok(profile.fit.heights[4] > profile.fit.heights[5]);
 });
 
 test('Preview escapes user input and flags overset or unprintable text before export', async () => {

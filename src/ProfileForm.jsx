@@ -154,9 +154,8 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, 
         <h2 id="fragen">{editor ? 'Antworten' : 'Deine Antworten'}</h2>
         <div className="fields single">{printQuestions.map(([name, label, limit]) => {
           const props = { name, maxLength: Math.max(limit, base.answers[name]?.length ?? 0), defaultValue: base.answers[name] };
-          return <label key={name}>{label}{name !== 'lieblingscharakter'
-            ? <textarea {...props} rows={name === 'bestes_schulerlebnis' ? 3 : 2} />
-            : <input {...props} />}<CharacterCount value={answers[name]} limit={limit} /></label>;
+          return <label key={name}>{label}<textarea {...props} rows={name === 'bestes_schulerlebnis' ? 3 : 2} />
+            <CharacterCount value={answers[name]} limit={limit} /></label>;
         })}</div>
       </section>
       {editor && <section className="chapter" aria-labelledby="editorial-profile-title">

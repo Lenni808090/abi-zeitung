@@ -67,3 +67,7 @@ Nach der Anmeldung öffnet **Redaktion → PDF-Export** die Druckvorschau unter 
 Die Ansicht verwendet A4 quer. Die beiden Druckformate enthalten 3 mm Beschnitt und CMYK-Fotos. Bei Einzelseiten steht der Steckbrief links und der Abi-Text rechts. Im Buch sollte der erste Steckbrief auf einer geraden Seite beginnen. Die PDF entsteht im Browser. Für den ganzen Jahrgang mit Fotos empfiehlt sich ein Computer.
 
 Das Formular und die API teilen sich die Zeichenlimits aus `src/fields.json`. Ältere längere Angaben können erhalten bleiben oder gekürzt werden. Das Layout prüft zusätzlich Zeilenumbrüche und darstellbare Zeichen. Bei Platzproblemen oder fehlenden Schriftzeichen zeigt die Vorschau die betroffenen Namen und verhindert einen unvollständigen Export. Entwürfe und leere Felder können für eine Durchsicht mit ausgegeben werden.
+
+Die Fotos sind 80 mm hoch. Das Kindheitsfoto behält 4:5, das Redaktionsfoto 3:4. Die längeren Antworten stehen unter ihren Beschriftungen über die volle Textbreite. Maximal 220 Zeichen sind für das beste Schulerlebnis, 140 für Zukunftspläne und 90 für das Lebensmotto vorgesehen. Wohnort bleibt bei 50 und Abi-Text bei 2500 Zeichen.
+
+Die ursprünglichen Gestaltungsvorlagen, Logo-Entwürfe und lokalen Druckdateien bleiben auf dem Arbeitsrechner. Für die Webanwendung sind deren eigenständige Dateien unter `src/print/` versioniert.
