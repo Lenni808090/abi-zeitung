@@ -71,3 +71,29 @@ Das Formular und die API teilen sich die Zeichenlimits aus `src/fields.json`. Ä
 Die Fotos sind 80 mm hoch. Das Kindheitsfoto behält 4:5, das Redaktionsfoto 3:4. Die längeren Antworten stehen unter ihren Beschriftungen über die volle Textbreite. Maximal 220 Zeichen sind für das beste Schulerlebnis, 140 für Zukunftspläne und 90 für das Lebensmotto vorgesehen. Wohnort bleibt bei 50 und Abi-Text bei 2500 Zeichen.
 
 Die ursprünglichen Gestaltungsvorlagen, Logo-Entwürfe und lokalen Druckdateien bleiben auf dem Arbeitsrechner. Für die Webanwendung sind deren eigenständige Dateien unter `src/print/` versioniert.
+
+## Beispiel: Steckbrief bis zur druckfertigen Seite
+
+Verwende hierfür ausschließlich eine lokale Testdatenbank mit erfundenen Daten (siehe Einrichtung oben), nicht die echte Namensliste.
+
+1. Wähle im Steckbrief die Testperson Nora Beispiel und beispielsweise Bio als Leistungskurs.
+2. Trage einen Wohnort und Beispielantworten ein: Schulerlebnis „Gemeinsame Exkursion“, Zukunftsplan „Biologie studieren“, Motto „Neugierig bleiben“. Der Zeichenzähler zeigt die verbleibende Länge. Lade ein eigenes Testbild hoch, passe den Ausschnitt an und speichere.
+3. Öffne denselben Steckbrief im selben Browser erneut. Prüfe, ob Antworten und Foto erhalten sind.
+4. Öffne die Redaktion, melde dich mit dem lokal erzeugten Redaktionspasswort an und ergänze den Abi-Text und das Redaktionsfoto. Markiere den Beitrag als fertig.
+5. Öffne den PDF-Export, wähle nur die Testperson aus und kontrolliere beide Seiten. Bei fehlendem Platz kürze die betroffene Antwort; bei Problemen mit Fotos oder Zeichen zeigt die Vorschau einen Hinweis.
+6. Exportiere zunächst einen einzelnen Beitrag. Prüfe die Reihenfolge der beiden Seiten, Bildausschnitte und Lesbarkeit, bevor du den ganzen Testjahrgang exportierst.
+
+### Für Entwickler: Wo ändere ich was?
+
+| Aufgabe | Datei |
+| --- | --- |
+| Felder, Fragen und Zeichenlimits | [src/fields.json](src/fields.json) |
+| Steckbrief-Eingabe | [src/ProfileForm.jsx](src/ProfileForm.jsx) |
+| Redaktion | [src/Redaktion.jsx](src/Redaktion.jsx) |
+| Fotoverarbeitung | [src/PhotoSection.jsx](src/PhotoSection.jsx), [src/photoSettings.js](src/photoSettings.js) |
+| PDF-Seitenaufteilung | [src/print/layout.js](src/print/layout.js) |
+| Export | [src/print/pdf.js](src/print/pdf.js) |
+| API und Datenbankzugriffe | [server/worker.js](server/worker.js) |
+| Layout- und API-Tests | [server/print.test.js](server/print.test.js), [server/backend.test.js](server/backend.test.js) |
+
+Bei Änderungen an Zeichenlimits immer auch die PDF-Vorschau mit langen Beispielantworten kontrollieren. Die Tests benötigen Node.js 22.13 oder neuer; Node 20 unterstützt das verwendete node:sqlite-Modul nicht.
