@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
+import fields from '../src/fields.json' with { type: 'json' };
+import type from '../src/print/type.json' with { type: 'json' };
+import { sceneFor, previewSvg } from '../src/print/layout.js';
+import { prepareProfile, logoUrl, code } from '../src/print/typeset.js';
+import { makeBook } from '../src/print/pdf.js';
+
+const assets = JSON.parse(readFileSync(new URL('../src/print/cmyk.json', import.meta.url), 'utf8'));
+const record = {
+  id: 'a', name: 'Änne Huber', article: 'Eine Geschichte für die Abizeitung.', finished: true,
+  answers: {
+    wohnort: 'Furth im Wald', geburtstag: '2008-07-12', w_seminar: fields.seminars[3], leistungsfach: 'PuG',
+    bestes_schulerlebnis: 'Unsere Abschlussfahrt', zukunftsplaene: 'Studium', lebensmotto: 'Auf geht’s!',
+    lieblingscharakter: 'Toad'
+  }
+};
+
+test('Kart layout uses equal panels, both photo slots and the correct subject logo', () => {
+  const profile = prepareProfile({ ...record, photos: { childhood: 'v1', editorial: 'v2' } });
+  assert.equal(profile.ready, true);
+  assert.equal(profile.logo, 'PuG-Toad');
+  const scene = sceneFor({ ...profile, shots: [true, true] }, type);
+  const frames = scene.filter(a => a.c === 'white' && a.s === 'navy' && a.w === .55);
+  assert.equal(frames.length, 2);
+  assert.deepEqual(frames[0].p.map(([m, x, y]) => x == null ? [m] : [m, x + 150.5, y]), frames[1].p);
+  assert.deepEqual(scene.filter(a => a.id).map(a => a.id), ['P0','P1','logo']);
+  assert.ok(scene.some(a => a.t === '12.07.2008'));
+  for (const leistungsfach of fields.subjects) {
+    const { logo } = prepareProfile({ ...record, answers: { ...record.answers, leistungsfach } });
+    assert.ok(readFileSync(new URL(logoUrl(logo))).length);
+    assert.ok(assets.packed[logo] && assets.clip[logo]);
+  }
+});
+
+test('Preview escapes user input and flags overset or unprintable text before export', async () => {
+  const blank = prepareProfile({ name: 'A <B> & C' });
+  assert.equal(blank.logo, null);
+  const svg = previewSvg({ ...blank, shots: [] }, type);
+  assert.match(svg, /A &lt;B&gt; &amp; C/);
+  assert.doesNotMatch(svg, /<image /);
+  const invalid = prepareProfile({ ...record, article: 'Zeile\n'.repeat(40) + '🌻',
+    answers: { ...record.answers, lebensmotto: 'W'.repeat(1200) } });
+  assert.ok(invalid.errors.some(e => e.includes('Steckbrief um')));
+  assert.ok(invalid.errors.some(e => e.includes('Abi-Text um')));
+  assert.ok(invalid.errors.some(e => e.includes('🌻')));
+  await assert.rejects(makeBook([blank, invalid], 'proof', assets), /Änne Huber/);
+});
+
+test('One PDF per selection with ordered pages, reused logos, valid xref and bleed boxes', async () => {
+  const rows = [prepareProfile(record), prepareProfile({ ...record, name: 'Zora Test', id: 'b' })];
+  for (const mode of ['proof', 'pages', 'spread']) {
+    const book = await makeBook(rows, mode, assets);
+    const raw = Buffer.from(await book.arrayBuffer()).toString('latin1');
+    const pageCount = mode === 'pages' ? 4 : 2;
+    const xref = Number(raw.match(/startxref\n(\d+)/)[1]);
+    assert.equal(raw.slice(xref, xref + 4), 'xref');
+    for (const [i, offset] of [...raw.matchAll(/^(\d{10}) 00000 n /gm)].entries()) {
+      assert.ok(raw.startsWith((i+1) + ' 0 obj\n', Number(offset[1])));
+    }
+    assert.equal(raw.match(/\/Subtype \/Image /g).length, 1);
+    assert.equal(raw.match(/\/Type \/Page /g).length, pageCount);
+    assert.equal(raw.match(/\/TrimBox \[8\.5039 /g)?.length ?? 0, mode === 'proof' ? 0 : pageCount);
+    const commands = [...raw.matchAll(/\/Contents (\d+) 0 R/g)].map(([,id]) => {
+      const start = raw.indexOf('\nstream\n', raw.indexOf('\n' + id + ' 0 obj\n')) + 8;
+      return inflateSync(Buffer.from(raw.slice(start, raw.indexOf('\nendstream', start)), 'latin1')).toString();
+    });
+    for (const [i, row] of rows.entries()) {
+      const name = Buffer.from(code(row.name)).toString('hex');
+      assert.ok(commands[i * pageCount / 2].includes('<' + name + '> Tj'));
+      if (mode === 'pages') assert.ok(!commands[2*i+1].includes('/logo Do'));
+    }
+  }
+});

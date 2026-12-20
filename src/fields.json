@@ -1,4 +1,6 @@
 {
+  "townLimit": 50,
+  "articleLimit": 2500,
   "subjects": [
     "PuG",
     "Wirtschaft",
@@ -21,22 +23,22 @@
     [
       "lieblingscharakter",
       "Lieblingscharakter",
-      160
+      50
     ],
     [
       "bestes_schulerlebnis",
       "Bestes Schulerlebnis",
-      1200
+      220
     ],
     [
       "zukunftsplaene",
       "Zukunftspläne",
-      500
+      120
     ],
     [
       "lebensmotto",
       "Lebensmotto",
-      300
+      100
     ]
   ]
 }

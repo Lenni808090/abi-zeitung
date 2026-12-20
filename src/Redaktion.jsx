@@ -20,7 +20,10 @@ export function EditorialOverview({ onSelect, onSessionExpired }) {
   const finished = data?.filter(row => row.articleStatus === 'finished').length;
 
   return <>
-    <h1>Redaktion</h1>
+    <div className="heading-row editorial-heading">
+      <h1>Redaktion</h1>
+      <a className="print-link" href="#druck">PDF-Export <span aria-hidden="true">→</span></a>
+    </div>
     {error && <p role="alert">Die Übersicht konnte nicht geladen werden.{' '}
       <button type="button" className="link" onClick={refresh}>Erneut laden</button>
     </p>}

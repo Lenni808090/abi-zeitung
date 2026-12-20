@@ -1,16 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProfileForm from './ProfileForm.jsx';
 import { EditorialOverview, Login } from './Redaktion.jsx';
 import { api } from './api.js';
 import './style.css';
 
+const PrintPage = React.lazy(() => import('./print/PrintPage.jsx'));
+
 function currentView() {
   const opened = window.location.hash === '#redaktion';
+  const printing = window.location.hash === '#druck';
   const student = opened || window.location.hash === '#steckbrief'
     ? window.history.state?.student ?? null : null;
   const prompt = student && !opened ? window.history.state?.prompt : null;
-  return { student, opened, prompt };
+  return { student, opened, prompt, printing };
 }
 
 function App() {
@@ -19,23 +22,25 @@ function App() {
   const sessionChannel = useRef(null);
   const [editorSession, setEditor] = useState(null);
   const editor = editorSession === true;
-  const [{ student, opened, prompt }, setView] = useState(currentView);
+  const [{ student, opened, prompt, printing }, setView] = useState(currentView);
   const inPublicProfile = !!student && !opened;
   const [sessionError, setSessionError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
-  function changeSession(value) {
+  const changeSession = useCallback(value => {
     sessionRequest.current?.abort();
     setEditor(value);
     sessionChannel.current?.postMessage('changed');
-  }
-  const sessionExpired = () => changeSession(false);
-  const loginOpen = opened && !editor;
+  }, []);
+  const sessionExpired = useCallback(() => changeSession(false), [changeSession]);
+  const loginOpen = (opened && !editor) || (printing && editorSession === false);
   useEffect(() => {
     const restore = () => setView(currentView());
     window.addEventListener('popstate', restore);
+    window.addEventListener('hashchange', restore);
     window.addEventListener('pageshow', restore);
     return () => {
       window.removeEventListener('popstate', restore);
+      window.removeEventListener('hashchange', restore);
       window.removeEventListener('pageshow', restore);
     };
   }, []);
@@ -56,7 +61,9 @@ function App() {
         if (request.signal.aborted) return;
         // Keep an open public form usable if another tab logs in mid-edit.
         setEditor(current => current === false && editor && inPublicProfile ? false : editor);
-      }).catch(() => {});
+      }).catch(() => {
+        if (!request.signal.aborted) setEditor(current => current ?? false);
+      });
     }
     const visible = () => { if (!document.hidden) refresh(); };
     if (channel) channel.onmessage = refresh;
@@ -85,6 +92,11 @@ function App() {
     if (!student || current.opened || current.student?.id !== student.id) return;
     navigate(student, false, nextPrompt, !!current.prompt);
   }
+  function previewStudent() {
+    window.history.pushState({ preview: student.id }, '', '#druck');
+    setView(currentView());
+    window.scrollTo(0, 0);
+  }
   function goBack() {
     const current = currentView();
     if (current.student?.id === student?.id && !current.opened && current.prompt?.kind === prompt?.kind) {
@@ -107,6 +119,7 @@ function App() {
     setSessionError('');
     try {
       await api('logout', {});
+      if (printing) navigate(null, false, null, true);
       changeSession(false);
     } catch (error) {
       setSessionError(error.message);
@@ -124,11 +137,16 @@ function App() {
         ? <button type="button" onClick={logout} disabled={loggingOut}>Abmelden</button>
         : <button type="button" aria-haspopup="dialog" onClick={() => navigate(student, true)}>Redaktion</button>}
     </div></header>
-    <main id="steckbrief">
+    <main id="steckbrief" className={printing && editor ? 'print-main' : undefined}>
       {editor && sessionError && <p role="alert">{sessionError}</p>}
-      {editor && !student
+      {printing && editor
+        ? <React.Suspense fallback={<p role="status">Druckvorlage wird geladen …</p>}>
+          <PrintPage onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
+        </React.Suspense>
+        : printing && editorSession === null ? <p role="status">Zugang wird geprüft …</p>
+        : editor && !student
         ? <EditorialOverview onSelect={selected => navigate(selected)} onSessionExpired={sessionExpired} />
-        : <ProfileForm student={student} editor={editor} onSelect={navigate} prompt={prompt}
+        : <ProfileForm student={student} editor={editor} onSelect={navigate} prompt={prompt} onPrint={previewStudent}
           onPrompt={showProfilePrompt} onBack={goBack} onSessionExpired={sessionExpired} />}
     </main>
     <dialog ref={dialog} onCancel={event => { event.preventDefault(); closeRedaktion(); }} aria-labelledby="dialog-title">

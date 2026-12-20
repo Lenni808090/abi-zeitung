@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { maxPhotoBytes } from '../src/photoSettings.js';
+import fields from '../src/fields.json' with { type: 'json' };
 
 const childhoodPhoto = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAFAAQBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z', 'base64');
 const editorialPhoto = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAEAAMBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z', 'base64');
@@ -57,6 +58,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.deepEqual(JSON.parse((await request(publicPath)).body), { answers:{}, version:null });
   assert.equal((await request(editorialPath)).status,401);
   assert.equal((await request('editorial')).status,401);
+  assert.equal((await request('print')).status,401);
   const browsers = ids.map(() => crypto.randomUUID());
   assert.equal((await request('profiles',{student:ids[0],...form})).status,400);
   const first = { student:ids[0], ...form, browserId:browsers[0] };
@@ -73,6 +75,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const editorSave = 'profiles?redaktion=1';
   const newPath = 'steckbrief?student=' + hyphenatedName.id;
   const submission = {student:hyphenatedName.id, version:null, article:'Erster Abi-Text'};
+  assert.equal((await request(editorSave, {...submission, article:'a'.repeat(fields.articleLimit + 1)}, cookie)).status,400);
   assert.equal((await request(editorSave, submission)).status,401);
   const created = await request(editorSave, submission, cookie);
   assert.equal(created.status,201);
@@ -108,6 +111,9 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const before = JSON.parse((await request(publicPath)).body);
   assert.deepEqual(Object.keys(before).sort(), ['answers','version']);
   const edit = { student:ids[0], browserId:browsers[0], ...form, version:before.version, lebensmotto:'Neue Fassung' };
+  for (const [key, , limit] of [...fields.questions, ['wohnort', 'Wohnort', fields.townLimit]]) {
+    assert.equal((await request('profiles',{...edit,[key]:'a'.repeat(limit+1)})).status,400, key);
+  }
   assert.equal((await request('profiles',edit,cookie)).status,403);
   assert.deepEqual(JSON.parse((await request(publicPath)).body), before);
   for (const invalid of [{lebensmotto:'a'.repeat(301)}, {geburtstag:'2026-02-31'}, {leistungsfach:'Unbekannt'}]) {
@@ -130,7 +136,15 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const legacyDb = new DatabaseSync(join(cwd, 'daten/abi.sqlite'));
   try {
     legacyDb.prepare('UPDATE profiles SET assignee=? WHERE student=?').run(legacyAssignee, ids[1]);
+    const oldAnswers = { ...form, bestes_schulerlebnis: 'A'.repeat(450) };
+    legacyDb.prepare('UPDATE profiles SET answers=?, article=? WHERE student=?')
+      .run(JSON.stringify(oldAnswers), 'B'.repeat(3300), ids[2]);
   } finally { legacyDb.close(); }
+  const old = JSON.parse((await request('steckbrief?student='+ids[2]+'&redaktion=1',undefined,cookie)).body);
+  assert.equal(old.answers.bestes_schulerlebnis.length,450);
+  const shorten = { ...old.answers, version: old.version, student:ids[2], article:old.article.slice(0,2900) };
+  assert.equal((await request(editorSave, {...shorten, bestes_schulerlebnis:'A'.repeat(451)},cookie)).status,400);
+  assert.equal((await request(editorSave, shorten,cookie)).status,200);
   const legacy = JSON.parse((await request(secondPath + '&redaktion=1', undefined, cookie)).body);
   const legacySave = await request(editorSave, {
     ...legacy.answers, student:ids[1], version:legacy.version, article:'Neuer Entwurf'
@@ -193,6 +207,8 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.deepEqual(Object.keys(JSON.parse((await request(photoProfilePath + '&redaktion=1',undefined,cookie)).body).photos).sort(),
     ['childhood','editorial']);
   const oldVersion = JSON.parse((await request(photoProfilePath)).body).photos.childhood;
+  assert.equal((await request(childPhotoPath+'&expected='+oldVersion)).status,200);
+  assert.equal((await request(childPhotoPath+'&expected=outdated')).status,409);
   assert.equal((await request(childPhotoPath, childhoodPhoto, '', owner)).status,409);
   const replacements = await Promise.all([childhoodPhoto, childhoodPhoto].map(image =>
     request(childPhotoPath, image, '', { ...owner, 'x-photo-version':oldVersion })));
@@ -209,6 +225,13 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
       { 'x-browser-id':browsers[i], 'x-photo-version':'new' })));
   assert.ok(bulkPhotos.every(reply => reply.status === 200));
   const rows = JSON.parse((await request('editorial', undefined, cookie)).body);
+  const print = await request('print', undefined, cookie);
+  assert.equal(print.headers['cache-control'],'no-store');
+  const book = JSON.parse(print.body);
+  assert.equal(book.length, rows.length);
+  assert.deepEqual(book.map(row => row.id),rows.map(row => row.id));
+  assert.equal(book.find(row => row.id === ids[0]).article,article);
+  assert.ok(book.find(row => row.id === photoStudent).photos.editorial);
   assert.equal(rows.length,102);
   assert.equal(rows.filter(row => row.childhoodPhoto).length,101);
   const unsubmitted = rows.find(row => row.id === hyphenatedName.id);
@@ -229,4 +252,5 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request(editorialPath,undefined,cookie)).status,401);
   assert.equal((await request(editorPhotoPath,undefined,cookie)).status,401);
   assert.equal((await request('editorial',undefined,cookie)).status,401);
+  assert.equal((await request('print',undefined,cookie)).status,401);
 });

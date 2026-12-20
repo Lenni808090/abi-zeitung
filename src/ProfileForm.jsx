@@ -8,7 +8,26 @@ import { api } from './api.js';
 import { useLiveData } from './useLiveData.js';
 import { getBrowserId } from './browserIdentity.js';
 import fields from './fields.json';
-const { subjects, questions } = fields;
+import { logoUrl, mm, prepareProfile, printQuestions } from './print/typeset.js';
+const { subjects } = fields;
+
+function CharacterCount({ value = '', limit }) {
+  return <small className={value.length > limit ? 'over-limit' : undefined}>
+    {value.length} / {limit} Zeichen{value.length > limit && ' · Alter Eintrag über dem neuen Limit'}
+  </small>;
+}
+
+function PrintHint({ profile, editor }) {
+  const { errors, fit } = profile;
+  const tight = fit.sz < 9 * mm || fit.z < 9.5 * mm;
+  return <div className="print-hint" role="status">
+    {errors.length ? <><strong>Zu wenig Platz oder ungeeignete Zeichen</strong>
+      {errors.map(error => <div key={error}>{error}</div>)}
+      <div>Speichern ist möglich. Vor dem PDF-Export bitte korrigieren.</div></>
+      : tight ? 'Der Platz wird knapp. Die Schrift ist für den Druck schon verkleinert.'
+      : editor ? 'Steckbrief und Abi-Text passen ins Drucklayout.' : 'Deine Antworten passen ins Drucklayout.'}
+  </div>;
+}
 
 function ProfileDialog({ title, description, children, onCancel, className }) {
   const dialog = useRef(null);
@@ -24,19 +43,20 @@ function ProfileDialog({ title, description, children, onCancel, className }) {
   </dialog>;
 }
 
-export default function ProfileForm({ student, editor, onSelect, onBack, prompt, onPrompt, onSessionExpired }) {
+export default function ProfileForm({ student, editor, onSelect, onBack, prompt, onPrompt, onSessionExpired, onPrint }) {
   return <>
     <h1>Steckbriefe</h1>
     {!editor && <p className="intro">Du kannst alle Steckbriefe lesen. Wähle zum Speichern deinen eigenen Namen.</p>}
     <NameField selected={student} editor={editor} onSelect={onSelect} onBack={onBack} />
     {student && <Profile key={student.id + ':' + editor} student={student} editor={editor}
-      prompt={prompt} onPrompt={onPrompt} onBack={onBack} onSessionExpired={onSessionExpired} />}
+      prompt={prompt} onPrompt={onPrompt} onBack={onBack} onSessionExpired={onSessionExpired} onPrint={onPrint} />}
   </>;
 }
 
-function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }) {
+function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired, onPrint }) {
   const live = useLiveData('steckbrief?student=' + encodeURIComponent(student.id) + (editor ? '&redaktion=1' : ''));
   const [draft,setDraft] = useState(null);
+  const [values,setValues] = useState(null);
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -44,6 +64,9 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
   const form = useRef(null);
   const skippedPrompt = useRef(null);
   const base = draft ?? live.data;
+  const answers = (draft && values) || base?.answers;
+  const print = base && prepareProfile({ name: student.name, answers,
+    article: editor ? (draft ? values.article : base.article) : '' });
   const conflict = draft && live.data && draft.version !== live.data.version;
   useEffect(() => {
     if (editor && live.error?.status === 401) onSessionExpired();
@@ -107,27 +130,34 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
       prompt={prompt} onPrompt={onPrompt} onBack={onBack}
       onBlocked={message => onPrompt({ kind: 'blocked', message })} onSessionExpired={onSessionExpired} />}
     {base && <form ref={form} key={base.version ?? 'neu'}
-      onSubmit={submit} onChange={() => { setDraft(base); setPending(null); setError(''); setNotice(''); }}>
+      onSubmit={submit} onChange={event => {
+        setValues(Object.fromEntries(new FormData(event.currentTarget)));
+        setDraft(base); setPending(null); setError(''); setNotice('');
+      }}>
       <fieldset disabled={busy} className="profile-fields">
       <section className="chapter" aria-labelledby="person">
         <h2 id="person">Zur Person</h2>
         <div className="fields">
+          <label>Wohnort<input type="text" name="wohnort" maxLength={Math.max(fields.townLimit, base.answers.wohnort?.length ?? 0)} defaultValue={base.answers.wohnort} />
+            <CharacterCount value={answers.wohnort} limit={fields.townLimit} /></label>
           <BirthdayField value={base.answers.geburtstag} />
-          <label className="town-field">Wohnort<input type="text" name="wohnort" maxLength={120} defaultValue={base.answers.wohnort} /></label>
           <SeminarField initialValue={base.answers.w_seminar} required={!editor} />
-          <label>{editor ? 'Leistungsfach' : 'Leistungsfach *'}<select name="leistungsfach" required={!editor} defaultValue={base.answers.leistungsfach ?? ''}>
+          <div className="subject-field"><label>{editor ? 'Leistungsfach' : 'Leistungsfach *'}<select name="leistungsfach" required={!editor} defaultValue={base.answers.leistungsfach ?? ''}>
             <option value="" disabled={!editor}>Bitte wählen</option>
             {subjects.map(s => <option key={s}>{s}</option>)}
-          </select></label>
+          </select><small>Bestimmt das Wappen im Steckbrief.</small></label>
+            {print.logo && <img src={logoUrl(print.logo)} alt={`Wappen für ${answers.leistungsfach}`} width="92" height="92" />}
+          </div>
         </div>
       </section>
       <section className="chapter" aria-labelledby="fragen">
         <h2 id="fragen">{editor ? 'Antworten' : 'Deine Antworten'}</h2>
-        <div className="fields single">{questions.map(([name, label, limit]) =>
-          <label key={name}>{label}{name === 'bestes_schulerlebnis' || name === 'zukunftsplaene'
-            ? <textarea name={name} rows={3} maxLength={limit} defaultValue={base.answers[name]} />
-            : <input name={name} maxLength={limit} defaultValue={base.answers[name]} />}<small>Max. {limit} Zeichen</small></label>
-        )}</div>
+        <div className="fields single">{printQuestions.map(([name, label, limit]) => {
+          const props = { name, maxLength: Math.max(limit, base.answers[name]?.length ?? 0), defaultValue: base.answers[name] };
+          return <label key={name}>{label}{name !== 'lieblingscharakter'
+            ? <textarea {...props} rows={name === 'bestes_schulerlebnis' ? 3 : 2} />
+            : <input {...props} />}<CharacterCount value={answers[name]} limit={limit} /></label>;
+        })}</div>
       </section>
       {editor && <section className="chapter" aria-labelledby="editorial-profile-title">
         <h2 id="editorial-profile-title">Redaktion</h2>
@@ -136,13 +166,16 @@ function Profile({ student, editor, prompt, onPrompt, onBack, onSessionExpired }
             <option value="0">Entwurf</option>
             <option value="1">Fertig</option>
           </select></label>
-          <label className="editorial-article">Abi-Text<textarea name="article" rows={6} maxLength={12000} defaultValue={base.article} /></label>
+          <label className="editorial-article">Abi-Text<textarea name="article" rows={10} maxLength={Math.max(fields.articleLimit, base.article?.length ?? 0)} defaultValue={base.article} />
+            <CharacterCount value={draft ? values.article : base.article} limit={fields.articleLimit} /></label>
         </div>
       </section>}
+      <PrintHint profile={print} editor={editor} />
       {conflict && <p role="alert">Es gibt eine neuere Fassung. Kopiere eigene Änderungen, die du behalten möchtest.{' '}
         <button type="button" className="link" onClick={() => { setDraft(null); setError(''); }}>Gespeicherte Fassung übernehmen</button></p>}
       <div className="actions">{error && <span role="alert">{error}</span>}
         <span role="status">{notice}</span>
+        {editor && !draft && <button type="button" className="link" onClick={onPrint}>PDF-Vorschau</button>}
         <button disabled={busy || !!conflict}>{busy ? 'Wird gespeichert …' : editor ? 'Speichern' : 'Steckbrief senden'}</button></div>
       </fieldset>
     </form>}

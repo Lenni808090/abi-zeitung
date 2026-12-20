@@ -1,0 +1,62 @@
+.print-main, .masthead:has(+ .print-main) .mast-inner { width: min(calc(100% - 3rem), 74rem); }
+.print-main { padding-top: 1.4rem; }
+.print-main h1 { font-size: clamp(2.5rem, 6vw, 3.6rem); }
+.print-main h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); }
+.print-heading, .print-pager, .job-progress, .print-warning {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap;
+}
+.print-heading { font-size: .94rem; }
+.print-heading h2 { overflow-wrap: anywhere; }
+.print-controls { min-width: 0; border: 0; margin: 1.3rem 0 0; padding: 0; }
+.print-controls button:disabled { opacity: .48; cursor: default; }
+.export-bar {
+  padding: 1.05rem 1.2rem 1.25rem; display: grid; align-items: end;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr) auto; gap: 1.2rem;
+  background: #e9edf3; border-top: 2px solid var(--ink);
+}
+.export-bar label { min-width: 0; color: var(--ink); }
+.export-bar select, .export-go { height: 2.85rem; }
+.export-go { font-weight: 600; min-width: 14rem; }
+.export-go:hover:not(:disabled) { background: #305487; }
+.print-note { color: #555950; margin: .55rem 0 0; font-size: .92rem; }
+.print-warning, .job-progress { background: #fff0e4; padding: .6rem 1rem; margin-top: .5rem; justify-content: flex-start; }
+.job-progress { background: #eef1f4; margin-top: 1rem; }
+.job-progress progress { flex: 1; min-width: 5rem; accent-color: var(--ink); }
+.print-workspace { display: grid; grid-template-columns: minmax(16rem, 28%) minmax(0, 1fr); gap: 2rem; margin-top: 1.7rem; }
+.print-picker > select { margin-top: .6rem; }
+.choose-all { font-size: .86rem; margin: .35rem 0; gap: .3rem; }
+.print-roster { list-style: none; margin: 0; padding: 0; overflow-y: auto; max-height: clamp(19rem, 38vw, 30rem); border-block: 1px solid var(--line); }
+.print-roster li { display: flex; gap: .7rem; align-items: center; padding-inline: .75rem; border-bottom: 1px solid #dcdcd4; }
+.print-roster li:hover { background: #eef1f4; }
+.print-roster .current { background: #e1eaf5; box-shadow: inset 3px 0 var(--ink); }
+.print-roster input { width: 1.12rem; height: 1.12rem; margin: 0; accent-color: var(--ink); flex: none; }
+.print-roster button { color: var(--ink); text-align: left; background: none; flex: 1; padding: .65rem 0; overflow-wrap: anywhere; }
+.print-roster span { display: block; font-size: .84rem; color: #565a60; }
+.print-roster .ready { color: #216147; }
+.print-roster .needs-fix { color: #972e10; }
+.print-pager { gap: .7rem; font-variant-numeric: tabular-nums; }
+.print-pager button { background: transparent; border: 1px solid #939da9; padding: .23rem .65rem; color: var(--ink); font-size: 1.2rem; }
+.spread-image, .spread-loading { display: grid; width: 100%; aspect-ratio: 297/210; background: white; margin: .9rem 0 .45rem; place-items: center; padding: 0; position: relative; }
+.spread-image { cursor: zoom-in; box-shadow: 0 1px 5px #122e4726; }
+.spread-image img { display: block; width: 100%; }
+.spread-image span { position: absolute; top: .7rem; right: .7rem; padding: .1rem .5rem; background: var(--ink); font-size: 1.15rem; }
+.spread-zoom { width: min(96vw, 100rem); max-height: 96dvh; padding: .75rem; }
+.spread-zoom > div+div { overflow: auto; max-height: calc(96dvh - 6rem); }
+.spread-zoom img { display: block; width: 100%; min-width: 64rem; }
+html:has(.spread-zoom[open]) { overflow: hidden; }
+@media (max-width: 860px) {
+  .export-bar { grid-template-columns: 1fr 1.4fr; gap: .75rem; }
+  .export-go { grid-column: 1 / -1; }
+  .print-workspace { grid-template-columns: minmax(0,1fr); gap: 1.5rem; }
+  .print-picker { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .25rem .65rem; align-items: end; }
+  .choose-all, .print-roster { grid-column: 1 / -1; }
+  .print-roster { max-height: 12rem; }
+}
+@media (max-width: 640px) {
+  .print-main, .masthead:has(+ .print-main) .mast-inner { width: calc(100% - 2rem); }
+  .export-bar { grid-template-columns: minmax(0,1fr); padding: .8rem; }
+  .export-go { min-width: 0; }
+  .print-controls select { font-size: .93rem; padding-inline: .35rem; }
+  .print-heading { font-size: .87rem; }
+  .print-picker label { min-width: 0; }
+}

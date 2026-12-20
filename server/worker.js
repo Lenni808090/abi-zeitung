@@ -21,11 +21,16 @@ function string(value, limit) {
   if (typeof value !== 'string' || value.length > limit) fail(400, 'Bitte prüfe deine Eingaben.');
   return value.trim();
 }
-function answers(body, allowIncomplete = false) {
+// A legacy overlong field may stay as it is or shrink, but may not grow.
+function limited(value, limit, label, previous = '') {
+  const allowed = Math.max(limit, previous.length);
+  if (typeof value === 'string' && value.length > allowed) fail(400, `${label}: maximal ${limit} Zeichen.`);
+  return string(value, allowed);
+}
+function answers(body, allowIncomplete = false, previous = {}) {
   const data = {};
-  for (const [key, label, limit] of [...fields.questions, ['wohnort', 'Wohnort', 120], ['geburtstag', 'Geburtstag', 10]]) {
-    if (typeof body[key] === 'string' && body[key].length > limit) fail(400, `${label}: maximal ${limit} Zeichen.`);
-    data[key] = string(body[key] ?? '', limit);
+  for (const [key, label, limit] of [...fields.questions, ['wohnort', 'Wohnort', fields.townLimit], ['geburtstag', 'Geburtstag', 10]]) {
+    data[key] = limited(body[key] ?? '', limit, label, previous[key]);
   }
   const day = data.geburtstag;
   if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day || day > new Date().toISOString().slice(0,10))) fail(400, 'Bitte prüfe deinen Geburtstag.');
@@ -56,8 +61,11 @@ async function route(request, env) {
     if (kind !== 'childhood' && kind !== 'editorial') fail(400, 'Unbekannter Fototyp.');
     if (kind === 'editorial' && !await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
     if (request.method === 'GET') {
-      const photo = await query('SELECT image FROM photos WHERE student=? AND kind=?', id, kind).first();
+      const photo = await query('SELECT image, version FROM photos WHERE student=? AND kind=?', id, kind).first();
       if (!photo) fail(404, 'Für diesen Steckbrief gibt es noch kein Foto.');
+      if (url.searchParams.has('expected') && url.searchParams.get('expected') !== photo.version) {
+        fail(409, 'Das Foto wurde geändert. Bitte aktualisiere die Druckvorschau.');
+      }
       return new Response(Uint8Array.from(photo.image), { headers: {
         'content-type': 'image/jpeg', 'cache-control': 'no-store',
         'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin'
@@ -120,19 +128,25 @@ async function route(request, env) {
     const where = words.map(() => search + " LIKE ? ESCAPE '!'").join(' AND ');
     return json((await query('SELECT id, name FROM students WHERE ' + where + ' ORDER BY name LIMIT 8', ...words).all()).results);
   }
-  if (request.method === 'GET' && path === '/api/editorial') {
+  if (request.method === 'GET' && (path === '/api/editorial' || path === '/api/print')) {
     if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
+    const print = path === '/api/print';
     const { results } = await query(`
       SELECT s.id, s.name, p.answers, p.assignee, p.finished,
-        length(trim(p.article)) > 0 AS has_article,
-        childhood.student IS NOT NULL AS has_childhood,
-        editorial.student IS NOT NULL AS has_editorial
+        ${print ? 'p.article' : 'length(trim(p.article)) > 0 AS has_article'},
+        childhood.version AS childhood, editorial.version AS editorial
       FROM students s
       LEFT JOIN profiles p ON p.student=s.id
       LEFT JOIN photos childhood ON childhood.student=s.id AND childhood.kind='childhood'
       LEFT JOIN photos editorial ON editorial.student=s.id AND editorial.kind='editorial'
       ORDER BY s.name COLLATE NOCASE, s.id
     `).all();
+    // One consistent text snapshot. Photos are streamed separately, by version.
+    if (print) return json(results.map(row => ({
+      id: row.id, name: row.name, answers: JSON.parse(row.answers ?? '{}'),
+      article: row.article ?? '', finished: !!row.finished,
+      photos: { childhood: row.childhood, editorial: row.editorial }
+    })));
     const profileFields = [
       ['wohnort', 'Wohnort'], ['geburtstag', 'Geburtstag'], ['w_seminar', 'W-Seminar'],
       ['leistungsfach', 'Leistungsfach'], ...fields.questions
@@ -143,7 +157,7 @@ async function route(request, env) {
         id: row.id, name: row.name, assignee: row.assignee ?? '',
         articleStatus: row.has_article ? (row.finished ? 'finished' : 'draft') : 'missing',
         missingFields: profileFields.filter(([key]) => !data[key]).map(([, label]) => label),
-        childhoodPhoto: !!row.has_childhood, editorialPhoto: !!row.has_editorial
+        childhoodPhoto: !!row.childhood, editorialPhoto: !!row.editorial
       };
     }));
   }
@@ -154,7 +168,8 @@ async function route(request, env) {
     const columns = editorial ? 'p.answers, p.article, p.assignee, p.finished' : 'p.answers';
     const row = await query('SELECT ' + columns + ' FROM students s LEFT JOIN profiles p ON p.student=s.id WHERE s.id=?', id).first();
     if (!row) fail(404, 'Dieser Name wurde nicht gefunden.');
-    const profile = { answers: row.answers ? answers(JSON.parse(row.answers), true) : {},
+    const stored = JSON.parse(row.answers ?? '{}');
+    const profile = { answers: row.answers ? answers(stored, true, stored) : {},
       version: await profileVersion(row, editorial) };
     if (editorial) {
       profile.article = row.article ?? '';
@@ -174,9 +189,9 @@ async function route(request, env) {
       if (!current) fail(404, 'Dieser Name wurde nicht gefunden.');
       const stale = 'Der Steckbrief oder sein Redaktionsstand wurde inzwischen geändert.';
       if (body.version !== await profileVersion(current, true)) fail(409, stale);
-      const data = answers(body, true);
+      const data = answers(body, true, JSON.parse(current.answers ?? '{}'));
       const encoded = JSON.stringify(data);
-      const article = string(body.article, 12000);
+      const article = limited(body.article, fields.articleLimit, 'Abi-Text', current.article ?? '');
       const assignee = body.assignee === undefined ? current.assignee ?? '' : string(body.assignee, 80);
       if (body.finished !== undefined && typeof body.finished !== 'boolean') fail(400, 'Bitte prüfe den Status des Abi-Texts.');
       const finished = Number(body.finished ?? !!current.finished);
@@ -199,7 +214,7 @@ async function route(request, env) {
     ).first();
     if (!current) fail(400, 'Bitte wähle deinen Namen aus der Liste.');
     if (current.bound_student && current.bound_student !== id) fail(403, otherProfileMessage);
-    const data = answers(body);
+    const data = answers(body, false, JSON.parse(current.answers ?? '{}'));
     const encoded = JSON.stringify(data);
     const exists = current.answers !== null;
     const version = exists ? await hash(current.answers) : null;
