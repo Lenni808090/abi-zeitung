@@ -32,10 +32,22 @@ export function sceneFor(data, DATA){
   }
  }
  function cloud(x,y,k){
-  const p=(a,b,d)=>dot(x+a*k,y+b*k,d*k,'white');
-  p(-8,-2,2.4);p(-4.2,-3,3.8);p(.8,-4.5,5);p(6,-2.5,3.4);p(9.8,-1.2,1.8);
-  rect(x-12*k,y-1.6*k,25*k,2.3*k,'white');
-  rect(x-14*k,y+.15*k,28*k,.7*k,'white');
+  // A continuous silhouette with curved lobes and a rounded underside.
+  const outline=[
+   ['M',-13,-1.35],
+   ['C',-13,-3.55,-11.25,-5.05,-9.15,-4.85],
+   ['C',-8.2,-6.7,-6.2,-7.55,-4.15,-7.15],
+   ['C',-3.1,-8.85,-1.45,-9.7,.85,-9.7],
+   ['C',3.35,-9.7,5.55,-8.15,6.05,-5.85],
+   ['C',8.15,-6.1,10.1,-4.9,10.6,-3.5],
+   ['C',12.15,-3.5,13.4,-2.4,13.4,-.92],
+   ['C',13.4,.95,11.6,1.85,9.55,1.1],
+   ['C',8.05,2.7,5.25,2.85,3.55,1.45],
+   ['C',1.45,2.9,-2.85,2.95,-4.95,1.25],
+   ['C',-6.25,2.2,-8.65,2.15,-9.8,.85],
+   ['C',-11.65,1.1,-13,.2,-13,-1.35],['Z']
+  ];
+  path(outline.map(([m,...pts])=>[m,...pts.map((v,i)=>(i%2?y:x)+v*k)]),'white');
  }
  const land=(x,y,k,c)=>path([['M',x-k,y],['C',x-k*.55,y-k*.02,x-k*.47,y-k*.94,x,y-k*.94],['C',x+.49*k,y-k*.94,x+.45*k,y,x+k,y],['Z']],c);
  function tree(x,y,k){
@@ -75,9 +87,23 @@ export function sceneFor(data, DATA){
  strip(-4,301,0,2,'white');strip(-4,301,1.95,30,'road');
  strip(-4,301,2,1,'navy');
  for(let i=-1;i<=38;i++){const x=i*8;poly([x,road(x),x+4,road(x+4),x+2.7,road(x+2.7)+2,x-1.3,road(x-1.3)+2],'red')}
+ // The finish marking follows the road curvature and stops at both lane edges.
+ const finishTop=4.8,finishBottom=17,finishRows=6,finishCell=(finishBottom-finishTop)/finishRows;
+ function finishPoint(col,row){
+  const offset=finishTop+row*finishCell;
+  const x=276.5+col*finishCell-row*finishCell*.28;
+  return [x,road(x)+offset];
+ }
  strip(-4,301,4.4,.4,'white');
- for(let x=-15;x<307;x+=22)strip(x,x+12,12,1.2,'grey');
+ const finishLeft=finishPoint(0,finishRows)[0],finishRight=finishPoint(2,0)[0];
+ for(let x=-15;x<307;x+=22){
+  if(x+12<finishLeft-2 || x>finishRight+2)strip(x,x+12,12,1.2,'grey');
+ }
  strip(-4,301,17,.6,'white');strip(-4,301,18.3,4,'white');
+ for(let row=0;row<finishRows;row++)for(let col=0;col<2;col++){
+  poly([...finishPoint(col,row),...finishPoint(col+1,row),
+   ...finishPoint(col+1,row+1),...finishPoint(col,row+1)],(row+col)%2?'navy':'white');
+ }
  for(let i=-1;i<=21;i++){let x=i*15;poly([x,road(x)+18.3,x+7.5,road(x+7.5)+18.3,x+4.4,road(x+4.4)+22.3,x-3.1,road(x-3.1)+22.3],'red')}
  strip(-4,301,22.3,8,'navy');
  function board(x,y,k){
@@ -181,10 +207,6 @@ export function sceneFor(data, DATA){
   wheel(397,151);wheel(973,140);
  }
  kart(219,204.65);
- for(let i=0;i<7;i++)for(let j=0;j<3;j++){
-  const t=2.27,l=275+j*t-i*.68,v=road(275)+2.4+i*t;
-  poly([l,v,l+t+.02,v,l+t-.65,v+t+.02,l-.68,v+t+.02],(i+j)%2?'navy':'white')
- }
  // Photo mount and single writing area
  function panel(l,t,r,b){
   const radius=4.5, k=radius*.55228475;
