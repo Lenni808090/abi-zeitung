@@ -5,7 +5,7 @@ import { inflateSync } from 'node:zlib';
 import fields from '../src/fields.json' with { type: 'json' };
 import type from '../src/print/type.json' with { type: 'json' };
 import { sceneFor, previewSvg } from '../src/print/layout.js';
-import { prepareProfile, logoUrl, code, labels, photoHeight, profileTop, profileBottom, mm } from '../src/print/typeset.js';
+import { prepareProfile, logoUrl, code, labels, photoHeight, profileTop, profileBottom, stackedHeadingHeight, mm } from '../src/print/typeset.js';
 import { makeBook } from '../src/print/pdf.js';
 
 const assets = JSON.parse(readFileSync(new URL('../src/print/cmyk.json', import.meta.url), 'utf8'));
@@ -21,11 +21,13 @@ const record = {
 test('Kart layout uses equal panels, both photo slots and the correct subject logo', () => {
   const profile = prepareProfile({ ...record, photos: { childhood: 'v1', editorial: 'v2' } });
   assert.equal(profile.ready, true);
-  assert.equal(profile.logo, 'PuG-Toad');
+  assert.equal(profile.logo, 'PuG-Triforce');
   const scene = sceneFor({ ...profile, shots: [true, true] }, type);
   const frames = scene.filter(a => a.c === 'white' && a.s === 'navy' && a.w === .55);
   assert.equal(frames.length, 2);
-  assert.deepEqual(frames[0].p.map(([m, x, y]) => x == null ? [m] : [m, x + 150.5, y]), frames[1].p);
+  assert.equal(frames[0].p.filter(([m]) => m === 'C').length, 4);
+  assert.deepEqual(frames[0].p.map(([m, ...coords]) => [m, ...coords.map((v, i) => +(v + (i % 2 ? 0 : 150.5)).toFixed(4))]),
+    frames[1].p.map(([m, ...coords]) => [m, ...coords.map(v => +v.toFixed(4))]));
   assert.deepEqual(scene.filter(a => a.id).map(a => a.id), ['P0','P1','logo']);
   const [child, editorial] = scene.filter(a => a.id?.startsWith('P'));
   assert.ok(child.h > 76 && child.h === photoHeight);
@@ -36,8 +38,14 @@ test('Kart layout uses equal panels, both photo slots and the correct subject lo
   assert.ok(scene.some(a => a.t === '12.07.2008'));
   for (const leistungsfach of fields.subjects) {
     const { logo } = prepareProfile({ ...record, answers: { ...record.answers, leistungsfach } });
-    assert.ok(readFileSync(new URL(logoUrl(logo))).length);
-    assert.ok(assets.packed[logo] && assets.clip[logo]);
+    const artwork = readFileSync(new URL(logoUrl(logo)));
+    assert.ok(artwork.length);
+    if (['Bio', 'Englisch', 'Latein', 'PuG'].includes(leistungsfach)) {
+      assert.match(artwork.toString(), /^<svg\b/);
+      assert.doesNotMatch(artwork.toString(), /<image\b/);
+    }
+    assert.equal(inflateSync(Buffer.from(assets.packed[logo], 'base64')).length, 560 * 560 * 4);
+    assert.ok(assets.clip[logo]);
   }
 });
 
@@ -56,6 +64,18 @@ test('Typical maximum-length responses fit beneath larger photos and every row i
   for (const label of labels) assert.ok(scene.some(a => a.t === label));
   assert.ok(scene.filter(a => a.t && a.x < 140).every(a => a.y > profileTop && a.y < profileBottom));
   assert.ok(profile.fit.heights[4] > profile.fit.heights[5]);
+});
+
+test('Stacked question labels have clear vertical separation from answers', () => {
+  const profile = prepareProfile(record);
+  const scene = sceneFor({ ...profile, shots: [] }, type);
+  for (const [key, label] of fields.questions) {
+    const heading = scene.find(a => a.t === label);
+    const answer = scene.find(a => a.t === record.answers[key]);
+    assert.ok(heading && answer);
+    assert.ok(Math.abs(answer.y - heading.y - stackedHeadingHeight) < .001);
+    assert.ok(answer.y - heading.y >= 4.5);
+  }
 });
 
 test('Preview escapes user input and flags overset or unprintable text before export', async () => {

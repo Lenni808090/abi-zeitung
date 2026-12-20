@@ -187,9 +187,14 @@ export function sceneFor(data, DATA){
  }
  // Photo mount and single writing area
  function panel(l,t,r,b){
-  const pts=[l,t+3,l+3,t,r,t,r,b-3,r-3,b,l,b];
-  poly(pts.map((v,i)=>v+(i%2?1.15:.7)),'navy');
-  poly(pts,'white','navy',.55)
+  const radius=4.5, k=radius*.55228475;
+  const rim=[['M',l+radius,t],['L',r-radius,t],
+   ['C',r-radius+k,t,r,t+radius-k,r,t+radius],['L',r,b-radius],
+   ['C',r,b-radius+k,r-radius+k,b,r-radius,b],['L',l+radius,b],
+   ['C',l+radius-k,b,l,b-radius+k,l,b-radius],['L',l,t+radius],
+   ['C',l,t+radius-k,l+radius-k,t,l+radius,t],['Z']];
+  path(rim.map(([m,...pts])=>[m,...pts.map((v,i)=>v+(i%2?1.15:.7))]),'navy');
+  path(rim,'white','navy',.55)
  }
  for(const left of [7,157.5])panel(left,12,left+132.5,179.6);
  for(let i=0;i<2;i++){

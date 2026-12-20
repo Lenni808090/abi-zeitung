@@ -6,8 +6,10 @@ export const printQuestions = fields.questions;
 export const labels = ['Name', 'Wohnort', 'Geburtstag', 'W-Seminar', ...printQuestions.map(([, label]) => label)];
 export const photoHeight = 80;
 export const profileTop = 112.8;
-export const profileBottom = 177;
-export const stackedHeadingHeight = 3.5;
+export const profileBottom = 177.8;
+// Baseline distance between the question and its first answer line.
+// Leave space for descenders in the heading (e.g. "pläne") and capitals below.
+export const stackedHeadingHeight = 4.8;
 const weights = [0.35, 0.35, 0.2, 0.6, 3.2, 1.8, 1.2];
 const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
 
@@ -20,7 +22,9 @@ const clean = value => (value ?? '').normalize('NFC').replace(/\r\n?/g, '\n')
   .replace(/[\t\u00a0\u202f]/g, ' ').replace(/[\u200B\u00ad]/g, '').trim();
 
 export function logoUrl(logo) {
-  return new URL(`./logos/${logo}.png`, import.meta.url).href;
+  return logo === 'Sport' || logo === 'Wirtschaft'
+    ? new URL(`./logos/${logo}.png`, import.meta.url).href
+    : new URL(`./logos/${logo}.svg`, import.meta.url).href;
 }
 
 // Measure in font units so that the form, preview and PDF break at the same words.
@@ -60,7 +64,7 @@ export function prepareProfile(row) {
     ...printQuestions.map(([key]) => a[key])].map(clean);
   const text = clean(article);
   const logo = fields.subjects.includes(a.leistungsfach)
-    ? a.leistungsfach === 'PuG' ? 'PuG-Toad' : a.leistungsfach : null;
+    ? a.leistungsfach === 'PuG' ? 'PuG-Triforce' : a.leistungsfach : null;
   const missing = labels.filter((_, i) => !answers[i]);
   if (!logo) missing.push('Leistungsfach');
   if (!photos.childhood) missing.push('Kindheitsfoto');
