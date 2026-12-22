@@ -19,7 +19,7 @@ function download(book, rows, mode, scope) {
 function status(row) {
   if (row.errors.length) return 'Korrektur nötig';
   if (row.ready) return 'Druckbereit';
-  if (row.status !== 'Fertig') return row.status;
+  if (!row.hasArticle) return 'Abi-Text fehlt';
   return 'Angaben fehlen';
 }
 
@@ -29,7 +29,7 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
   const [currentId, setCurrentId] = useState(initial.preview);
   const [selected, setSelected] = useState(() => new Set(initial.selected));
   const [query, setQuery] = useState(initial.query ?? '');
-  const [filter, setFilter] = useState(initial.filter ?? '');
+  const [filter, setFilter] = useState(initial.filter === 'finished' ? 'article' : initial.filter ?? '');
   const [scope, setScope] = useState(initial.scope ?? 'one');
   const [mode, setMode] = useState(initial.mode ?? 'proof');
   const [revision, setRevision] = useState(0);
@@ -62,7 +62,7 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
   const matches = nameFilter(query);
   const visible = rows.filter(row => matches(row.name) && (
     !filter || (filter === 'ready' && row.ready) || (filter === 'open' && !row.ready) ||
-    (filter === 'errors' && row.errors.length) || (filter === 'finished' && row.status === 'Fertig')
+    (filter === 'errors' && row.errors.length) || (filter === 'article' && row.hasArticle)
   ));
   const index = Math.max(0, visible.findIndex(row => row.id === currentId));
   const current = visible[index];
@@ -190,7 +190,7 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
           }}>{row.name}</button>)}
         </div> : !targets.length ? <p className="print-note">Wähle mindestens eine Person aus.</p>
           : incomplete.length > 0 && <p className="print-note">
-            {incomplete.length} {incomplete.length === 1 ? 'Beitrag ist' : 'Beiträge sind'} noch offen. Entwürfe werden mitgedruckt, fehlende Inhalte bleiben leer.
+            {incomplete.length} {incomplete.length === 1 ? 'Beitrag ist' : 'Beiträge sind'} noch unvollständig. Fehlende Inhalte bleiben im PDF leer.
           </p>}
         <div className="print-workspace">
           <section aria-label="Personen auswählen" className="print-picker">
@@ -199,7 +199,7 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
             <select aria-label="Nach Status filtern" value={filter} onChange={event => setFilter(event.target.value)}>
               <option value="">Alle Beiträge</option>
               <option value="ready">Druckbereit</option>
-              <option value="finished">Abi-Text fertig</option>
+              <option value="article">Abi-Text vorhanden</option>
               <option value="open">Noch offen</option>
               <option value="errors">Korrektur nötig</option>
             </select>
@@ -235,7 +235,7 @@ export default function PrintPage({ onSelect, onHome, onSessionExpired }) {
               </div>
               <Preview row={current} onSessionExpired={onSessionExpired} />
               <div className="print-heading">
-                <span>Abi-Text · {current.status}</span>
+                <span>{current.hasArticle ? 'Abi-Text vorhanden' : 'Abi-Text fehlt'}</span>
                 <button className="link" onClick={() => edit(current)}>Steckbrief bearbeiten</button>
               </div>
               {!!current.missing.length && <p className="print-note">Noch offen · {current.missing.join(', ')}</p>}

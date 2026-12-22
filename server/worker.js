@@ -1,6 +1,6 @@
 import fields from '../src/fields.json' with { type: 'json' };
 import { searchName } from '../src/normalize.js';
-import { checkStudentFields, textIssues } from '../src/print/typeset.js';
+import { checkStudentFields, cleanArticle, textIssues } from '../src/print/typeset.js';
 import { readPhoto } from './photos.js';
 
 class Problem extends Error {
@@ -48,6 +48,7 @@ function validateText(data, article) {
 }
 function profileVersion(row, editorial) {
   if (row.answers == null) return null;
+  // Keep the legacy value in the hash so forms opened before the update can still save.
   return hash(editorial ? JSON.stringify([row.answers, row.article, row.assignee, row.finished]) : row.answers);
 }
 async function route(request, env) {
@@ -137,8 +138,7 @@ async function route(request, env) {
     if (!await loggedIn()) fail(401, 'Bitte melde dich bei der Redaktion an.');
     const print = path === '/api/print';
     const { results } = await query(`
-      SELECT s.id, s.name, p.answers, p.assignee, p.finished,
-        ${print ? 'p.article' : 'length(trim(p.article)) > 0 AS has_article'},
+      SELECT s.id, s.name, p.answers, p.assignee, p.article,
         childhood.version AS childhood, editorial.version AS editorial
       FROM students s
       LEFT JOIN profiles p ON p.student=s.id
@@ -151,7 +151,7 @@ async function route(request, env) {
         const stored = JSON.parse(row.answers ?? '{}');
         return {
           id: row.id, name: row.name, answers: row.answers ? answers(stored, true, stored) : {},
-          article: row.article ?? '', finished: !!row.finished,
+          article: row.article ?? '',
           photos: { childhood: row.childhood, editorial: row.editorial }
         };
       }));
@@ -159,7 +159,7 @@ async function route(request, env) {
       const data = JSON.parse(row.answers ?? '{}');
       return {
         id: row.id, name: row.name, assignee: row.assignee ?? '',
-        articleStatus: row.has_article ? (row.finished ? 'finished' : 'draft') : 'missing',
+        hasArticle: !!cleanArticle(row.article),
         ...checkStudentFields(row.name, data),
         childhoodPhoto: !!row.childhood, editorialPhoto: !!row.editorial
       };
@@ -178,7 +178,6 @@ async function route(request, env) {
     if (editorial) {
       profile.article = row.article ?? '';
       profile.assignee = row.assignee ?? '';
-      profile.finished = !!row.finished;
     }
     const photos = await query('SELECT kind, version FROM photos WHERE student=?' +
       (editorial ? '' : " AND kind='childhood'"), id).all();
@@ -198,18 +197,15 @@ async function route(request, env) {
       const article = limited(body.article, fields.articleLimit, 'Abi-Text', current.article ?? '');
       validateText(data, article);
       const assignee = body.assignee === undefined ? current.assignee ?? '' : string(body.assignee, 80);
-      if (body.finished !== undefined && typeof body.finished !== 'boolean') fail(400, 'Bitte prüfe den Status des Abi-Texts.');
-      const finished = Number(body.finished ?? !!current.finished);
-      if (finished && !article) fail(400, 'Schreib zuerst einen Abi-Text, bevor du ihn als fertig markierst.');
       const write = current.answers === null
-        ? query('INSERT INTO profiles(student, answers, article, assignee, finished) VALUES (?, ?, ?, ?, ?) ON CONFLICT(student) DO NOTHING',
-          id, encoded, article, assignee, finished)
-        : query(`UPDATE profiles SET answers=?, article=?, assignee=?, finished=?, revision=revision+1
+        ? query('INSERT INTO profiles(student, answers, article, assignee) VALUES (?, ?, ?, ?) ON CONFLICT(student) DO NOTHING',
+          id, encoded, article, assignee)
+        : query(`UPDATE profiles SET answers=?, article=?, assignee=?, revision=revision+1
           WHERE student=? AND answers=? AND article=? AND assignee=? AND finished=?`,
-          encoded, article, assignee, finished, id, current.answers, current.article, current.assignee, current.finished);
+          encoded, article, assignee, id, current.answers, current.article, current.assignee, current.finished);
       if (!(await write.run()).meta.changes) fail(409, stale);
-      const version = await profileVersion({ answers:encoded, article, assignee, finished }, true);
-      return json({ answers:data, article, assignee, finished:!!finished, version }, current.answers === null ? 201 : 200);
+      const version = await profileVersion({ answers:encoded, article, assignee, finished:current.finished ?? 0 }, true);
+      return json({ answers:data, article, assignee, version }, current.answers === null ? 201 : 200);
     }
     if (await loggedIn()) fail(403, 'Bitte öffne den Steckbrief als Redaktion erneut.');
     const key = await browserKey(body.browserId);

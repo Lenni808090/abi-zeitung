@@ -10,13 +10,28 @@ import { makeBook } from '../src/print/pdf.js';
 
 const assets = JSON.parse(readFileSync(new URL('../src/print/cmyk.json', import.meta.url), 'utf8'));
 const record = {
-  id: 'a', name: 'Änne Huber', article: 'Eine Geschichte für die Abizeitung.', finished: true,
+  id: 'a', name: 'Änne Huber', article: 'Eine Geschichte für die Abizeitung.',
   answers: {
     wohnort: 'Furth im Wald', geburtstag: '2008-07-12', w_seminar: fields.seminars[3], leistungsfach: 'PuG',
     bestes_schulerlebnis: 'Unsere Abschlussfahrt', zukunftsplaene: 'Studium', lebensmotto: 'Auf geht’s!',
     lieblingscharakter: 'Toad'
   }
 };
+
+test('Print readiness depends on content and layout regardless of legacy article flags', () => {
+  const complete = { ...record, photos: { childhood: 'v1', editorial: 'v2' } };
+  for (const finished of [false, true, undefined]) {
+    const profile = prepareProfile({ ...complete, finished });
+    assert.equal(profile.ready, true);
+    assert.equal(profile.hasArticle, true);
+    const blank = prepareProfile({ ...complete, finished, article: '  \n\u200b ' });
+    assert.equal(blank.ready, false);
+    assert.equal(blank.hasArticle, false);
+    assert.deepEqual(blank.missing, ['Abi-Text']);
+  }
+  assert.equal(prepareProfile(record).ready, false);
+  assert.equal(prepareProfile({ ...complete, article: 'Zeile\n'.repeat(60) }).ready, false);
+});
 
 test('Kart layout uses equal panels, both photo slots and the correct subject logo', () => {
   const profile = prepareProfile({ ...record, photos: { childhood: 'v1', editorial: 'v2' } });

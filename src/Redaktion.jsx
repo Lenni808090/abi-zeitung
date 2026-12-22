@@ -3,8 +3,6 @@ import { api } from './api.js';
 import { useLiveData } from './useLiveData.js';
 import { nameFilter } from './normalize.js';
 
-const articleLabels = { missing: 'Text fehlt', draft: 'Entwurf', finished: 'Fertig' };
-
 export function EditorialOverview({ filters, onFiltersChange, onSelect, onSessionExpired }) {
   const { data, error, refresh } = useLiveData('editorial');
   const { query = '', status = '', studentStatus = '' } = filters;
@@ -16,9 +14,9 @@ export function EditorialOverview({ filters, onFiltersChange, onSelect, onSessio
   const visible = data?.filter(row => {
     const open = !row.childhoodPhoto || row.missingFields.length > 0 || row.profileErrors.length > 0;
     return (!studentStatus || studentStatus === (open ? 'open' : 'complete')) &&
-      (!status || row.articleStatus === status) && matches(row.name);
+      (!status || row.hasArticle === (status === 'present')) && matches(row.name);
   });
-  const finished = data?.filter(row => row.articleStatus === 'finished').length;
+  const withArticle = data?.filter(row => row.hasArticle).length;
 
   return <>
     <div className="heading-row editorial-heading">
@@ -30,7 +28,7 @@ export function EditorialOverview({ filters, onFiltersChange, onSelect, onSessio
     </p>}
     {!data && !error && <p role="status">Steckbriefe werden geladen …</p>}
     {data && <>
-      <p className="intro">{finished} von {data.length} Abi-Texten sind fertig.</p>
+      <p className="intro">Abi-Texte vorhanden · {withArticle} von {data.length}</p>
       <div className="fields editorial-filters">
         <label>Steckbriefe filtern<input type="search" value={query} onChange={event => onFiltersChange({ ...filters, query: event.target.value })}
           placeholder="Vor- oder Nachname" /></label>
@@ -39,9 +37,10 @@ export function EditorialOverview({ filters, onFiltersChange, onSelect, onSessio
           <option value="open">Noch offen</option>
           <option value="complete">Vollständig</option>
         </select></label>
-        <label>Textstatus<select value={status} onChange={event => onFiltersChange({ ...filters, status: event.target.value })}>
+        <label>Abi-Text<select value={status} onChange={event => onFiltersChange({ ...filters, status: event.target.value })}>
           <option value="">Alle</option>
-          {Object.entries(articleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          <option value="present">Vorhanden</option>
+          <option value="missing">Fehlt</option>
         </select></label>
       </div>
       {(studentStatus || status || query || !visible.length) && <p role="status">
@@ -50,7 +49,7 @@ export function EditorialOverview({ filters, onFiltersChange, onSelect, onSessio
       <ul className="editorial-list" aria-label="Steckbriefe der Redaktion">
         {visible.map(row => <li className="editorial-row" key={row.id}>
           <button type="button" className="link editorial-name" onClick={() => onSelect({ id: row.id, name: row.name })}>{row.name}</button>
-          <div><span className="editorial-label">Abi-Text</span>{articleLabels[row.articleStatus]}</div>
+          <div><span className="editorial-label">Abi-Text</span>{row.hasArticle ? 'Vorhanden' : 'Fehlt'}</div>
           <div>
             <span className="editorial-label">Steckbrief und Fotos</span>
             {row.missingFields.length > 0 && <details open={studentStatus === 'open'}>

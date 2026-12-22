@@ -20,6 +20,7 @@ const encoding = Array.from({ length: 256 }, (_, i) => i >= 128 && i < 160
 export const code = text => Array.from(text, c => encoding.indexOf(c));
 const clean = value => (value ?? '').normalize('NFC').replace(/\r\n?/g, '\n')
   .replace(/[\t\u00a0\u202f]/g, ' ').replace(/[\u200B\u00ad]/g, '').trim();
+export const cleanArticle = clean;
 
 export function logoUrl(logo) {
   return new URL(`./logos/${logo}.svg`, import.meta.url).href;
@@ -132,12 +133,12 @@ export function checkStudentFields(name, answers) {
 }
 
 export function prepareProfile(row) {
-  const { id, name, answers = {}, article, finished, photos = {} } = row;
+  const { id, name, answers = {}, article, photos = {} } = row;
   const { logo, missing, errors, fit } = fitStudentFields(name, answers, 0);
   if (!photos.childhood) missing.push('Kindheitsfoto');
   if (!photos.editorial) missing.push('Redaktionsfoto');
-  const text = clean(article);
-  const status = !text ? 'Text fehlt' : finished ? 'Fertig' : 'Entwurf';
+  const text = cleanArticle(article);
+  if (!text) missing.push('Abi-Text');
   checkCharacters(text, 'Abi-Text', errors);
   let story, max, z, lh;
   for (let step = 0; step <= 15; step++) {
@@ -149,6 +150,6 @@ export function prepareProfile(row) {
   }
   const over = story.length - max;
   if (over > 0) errors.push(`Abi-Text um ${over} ${over === 1 ? 'Zeile' : 'Zeilen'} kürzen.`);
-  return { id, name, logo, photos, missing, status, errors, ready: status === 'Fertig' && !missing.length && !errors.length,
+  return { id, name, logo, photos, missing, hasArticle: !!text, errors, ready: !missing.length && !errors.length,
     fit: { ...fit, story, max, z, lh } };
 }

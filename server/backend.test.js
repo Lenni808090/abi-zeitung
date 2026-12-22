@@ -94,7 +94,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal(created.status,201);
   const draft = JSON.parse(created.body);
   assert.equal(draft.assignee, '');
-  assert.equal(draft.finished, false);
+  assert.ok(!('finished' in draft));
   assert.deepEqual(JSON.parse((await request(newPath + '&redaktion=1', undefined, cookie)).body), draft);
   const publicDraft = JSON.parse((await request(newPath)).body);
   for (const field of ['article', 'assignee', 'finished']) assert.ok(!(field in publicDraft));
@@ -104,12 +104,11 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const current = JSON.parse((await request(newPath + '&redaktion=1',undefined,cookie)).body);
   assert.equal(current.answers.wohnort,'Cham');
   assert.equal(current.article,'Überarbeitet');
-  assert.equal((await request(editorSave,{...update,version:current.version,article:'',finished:true},cookie)).status,400);
   const edits = await Promise.all(['Redaktionsmitglied A', 'Redaktionsmitglied B'].map(assignee =>
-    request(editorSave, {...update,version:current.version,article:'Fertig',assignee,finished:true},cookie)));
+    request(editorSave, {...update,version:current.version,article:'Gemeinsamer Text',assignee},cookie)));
   assert.deepEqual(edits.map(reply => reply.status).sort(), [200,409]);
   const finalDraft = JSON.parse(edits.find(reply => reply.status === 200).body);
-  assert.equal(finalDraft.finished,true);
+  assert.ok(!('finished' in finalDraft));
   assert.match(finalDraft.assignee,/^Redaktionsmitglied [AB]$/);
   assert.equal((await request(editorSave,{...update,version:current.version,wohnort:'Veraltet'},cookie)).status,409);
   assert.equal(JSON.parse((await request(newPath,undefined)).body).answers.wohnort,'Cham');
@@ -151,7 +150,7 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   const legacyAssignee = 'A'.repeat(120);
   const legacyDb = new DatabaseSync(join(cwd, 'daten/abi.sqlite'));
   try {
-    legacyDb.prepare('UPDATE profiles SET assignee=? WHERE student=?').run(legacyAssignee, ids[1]);
+    legacyDb.prepare('UPDATE profiles SET assignee=?, finished=1 WHERE student=?').run(legacyAssignee, ids[1]);
     const oldAnswers = { ...form, bestes_schulerlebnis: 'A'.repeat(450), lieblingscharakter: 'Altbestand' };
     legacyDb.prepare('UPDATE profiles SET answers=?, article=? WHERE student=?')
       .run(JSON.stringify(oldAnswers), 'B'.repeat(3300), ids[2]);
@@ -164,11 +163,24 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal((await request(editorSave, {...shorten, bestes_schulerlebnis:'A'.repeat(451)},cookie)).status,400);
   assert.equal((await request(editorSave, shorten,cookie)).status,200);
   const legacy = JSON.parse((await request(secondPath + '&redaktion=1', undefined, cookie)).body);
+  assert.equal(legacy.article, 'Zweiter Text');
+  assert.ok(!('finished' in legacy));
   const legacySave = await request(editorSave, {
-    ...legacy.answers, student:ids[1], version:legacy.version, article:'Neuer Entwurf'
+    ...legacy.answers, student:ids[1], version:legacy.version, article:'Geänderter Text'
   }, cookie);
   assert.equal(legacySave.status,200);
   assert.equal(JSON.parse(legacySave.body).assignee,legacyAssignee);
+  assert.deepEqual(JSON.parse((await request(secondPath + '&redaktion=1',undefined,cookie)).body),JSON.parse(legacySave.body));
+  // Old tabs may still send a status. It must neither block clearing the text nor override its presence.
+  const cleared = await request(editorSave, {
+    ...legacy.answers, student:ids[1], version:JSON.parse(legacySave.body).version, article:'', finished:true
+  }, cookie);
+  assert.equal(cleared.status,200);
+  assert.equal(JSON.parse((await request('editorial',undefined,cookie)).body).find(row => row.id === ids[1]).hasArticle,false);
+  const restored = await request(editorSave, {
+    ...legacy.answers, student:ids[1], version:JSON.parse(cleared.body).version, article:legacy.article, finished:false
+  }, cookie);
+  assert.equal(restored.status,200);
   const otherEdit = { ...edit, student:ids[1], version:second.version };
   const blocked = await request('profiles', otherEdit);
   assert.equal(blocked.status,403);
@@ -251,18 +263,22 @@ test('Steckbriefe, Redaktionsschutz und parallele Abgaben', async t => {
   assert.equal(rows.at(-1).name, 'Zora Test');
   assert.deepEqual(book.map(row => row.id),rows.map(row => row.id));
   assert.equal(book.find(row => row.id === ids[0]).article,article);
+  assert.equal(book.find(row => row.id === ids[1]).article,'Zweiter Text');
+  assert.ok(book.every(row => !('finished' in row)));
+  assert.ok(rows.every(row => !('articleStatus' in row) && !('article' in row)));
+  assert.equal(rows.find(row => row.id === ids[1]).hasArticle,true);
   assert.ok(book.find(row => row.id === photoStudent).photos.editorial);
   assert.equal(rows.length,102);
   assert.equal(rows.filter(row => row.childhoodPhoto).length,101);
   const unsubmitted = rows.find(row => row.id === hyphenatedName.id);
   assert.equal(unsubmitted.assignee, finalDraft.assignee);
-  assert.equal(unsubmitted.articleStatus, 'finished');
+  assert.equal(unsubmitted.hasArticle,true);
   assert.ok(unsubmitted.missingFields.includes('Geburtstag'));
   assert.ok(!unsubmitted.missingFields.includes('Wohnort'));
   assert.ok(!('article' in unsubmitted));
   assert.ok(!('answers' in unsubmitted));
   assert.deepEqual(rows.find(row => row.id === photoStudent), {
-    id: photoStudent, name:'Fototest', assignee:'', articleStatus:'missing',
+    id: photoStudent, name:'Fototest', assignee:'', hasArticle:false,
     missingFields:['Wohnort','Geburtstag','Bestes Schulerlebnis','Zukunftspläne','Lebensmotto'],
     profileErrors:[],
     childhoodPhoto:true, editorialPhoto:true

@@ -11,10 +11,10 @@ import fields from './fields.json';
 import { logoUrl, mm, prepareProfile, printQuestions, textIssues } from './print/typeset.js';
 const { subjects } = fields;
 
-function TextField({ name, label, value = '', original = '', limit, rows, className, issue }) {
+function TextField({ name, label, value = '', original = '', limit, rows, issue }) {
   const Control = rows ? 'textarea' : 'input';
   const warningId = issue ? name + '-warning' : undefined;
-  return <label className={className}>{label}
+  return <label>{label}
     <Control name={name} type={rows ? undefined : 'text'} rows={rows}
       maxLength={Math.max(limit, original.length)} defaultValue={value}
       aria-invalid={warningId ? true : undefined} aria-describedby={warningId} />
@@ -77,7 +77,6 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
   const base = live.data && (draft?.base ?? live.data);
   const answers = draft?.values ?? base?.answers;
   const article = draft?.values.article ?? base?.article;
-  const finished = draft?.values.finished ?? (base?.finished ? '1' : '0');
   const print = base && prepareProfile({ name: student.name, answers, article: editor ? article : '' });
   const issues = base ? textIssues(answers, editor ? article : undefined) : {};
   const [firstIssue] = Object.values(issues);
@@ -105,7 +104,7 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
   }, [editor, prompt, pending, onBack]);
   function change(event) {
     const values = Object.fromEntries(new FormData(event.currentTarget));
-    const original = { ...base.answers, article: base.article, finished: base.finished ? '1' : '0' };
+    const original = { ...base.answers, article: base.article };
     const changed = Object.entries(values).some(([name, value]) => value !== (original[name] ?? ''));
     setDraft(changed ? { base, values } : null);
     setPending(null);
@@ -127,7 +126,6 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
       return;
     }
     const payload = { ...Object.fromEntries(new FormData(form.current)), student:student.id, version:base.version };
-    if (editor) payload.finished = payload.finished === '1';
     save(payload);
   }
   async function save(payload) {
@@ -198,12 +196,8 @@ function Profile({ student, editor, drafts, prompt, onPrompt, onBack, onSessionE
       </section>
       {editor && <section className="chapter" aria-labelledby="editorial-profile-title">
         <h2 id="editorial-profile-title">Redaktion</h2>
-        <div className="fields">
-          <label>Status<select name="finished" defaultValue={finished}>
-            <option value="0">Entwurf</option>
-            <option value="1">Fertig</option>
-          </select></label>
-          <TextField className="editorial-article" name="article" label="Abi-Text" value={article}
+        <div className="fields single">
+          <TextField name="article" label="Abi-Text" value={article}
             original={base.article} limit={fields.articleLimit} rows={10} issue={issues.article} />
         </div>
       </section>}

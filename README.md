@@ -10,7 +10,7 @@ Eine Webanwendung für den Abiturjahrgang 2027. Die Schülerinnen und Schüler f
 
 - **Steckbriefe** mit Namenssuche, Zeichenzählern, Platzprüfung und Wappen passend zum Leistungsfach.
 - **Fotos** mit Zuschneidevorschau und Komprimierung im Browser vor dem Hochladen.
-- **Redaktion** mit Anmeldung, Übersicht der Beiträge sowie Entwurfs- und Fertigstatus.
+- **Redaktion** mit Anmeldung und einem Filter für vorhandene oder fehlende Abi-Texte.
 - **PDF-Export** mit Kart-Vorschau für einzelne Personen, eine Auswahl oder den ganzen Jahrgang.
 - **Gleichzeitige Bearbeitung** mit Versionsprüfung beim Speichern. Bei einem Konflikt bleiben die eigenen Eingaben im Formular erhalten.
 
@@ -62,11 +62,11 @@ Die Anwendung läuft auf [abi-zeitung.pages.dev](https://abi-zeitung.pages.dev).
 
 ## Druckvorbereitung
 
-Nach der Anmeldung öffnet **Redaktion → PDF-Export** die Druckvorschau unter `#druck`. Ein Klick auf einen Namen zeigt die zugehörige Doppelseite. Die Kontrollkästchen stellen eine Auswahl zusammen. Über **Umfang** lässt sich auch der alphabetisch sortierte Jahrgang als eine Datei exportieren. Der Filter **Druckbereit** mit **Treffer auswählen** übernimmt alle vollständigen, fertigen Beiträge in die Auswahl. Mit **Auswahl leeren** lässt sich eine bestehende Auswahl vorher zurücksetzen.
+Nach der Anmeldung öffnet **Redaktion → PDF-Export** die Druckvorschau unter `#druck`. Ein Klick auf einen Namen zeigt die zugehörige Doppelseite. Die Kontrollkästchen stellen eine Auswahl zusammen. Über **Umfang** lässt sich auch der alphabetisch sortierte Jahrgang als eine Datei exportieren. Der Filter **Druckbereit** mit **Treffer auswählen** übernimmt alle Beiträge mit vollständigen Angaben, beiden Fotos, Abi-Text und fehlerfreiem Drucklayout in die Auswahl. Mit **Auswahl leeren** lässt sich eine bestehende Auswahl vorher zurücksetzen.
 
 Die Ansicht verwendet A4 quer. Die beiden Druckformate enthalten 3 mm Beschnitt und CMYK-Fotos. Bei Einzelseiten steht der Steckbrief links und der Abi-Text rechts. Im Buch sollte der erste Steckbrief auf einer geraden Seite beginnen. Die PDF entsteht im Browser. Für den ganzen Jahrgang mit Fotos empfiehlt sich ein Computer.
 
-Das Formular und die API teilen sich die Zeichenlimits aus `src/fields.json`. Ältere längere Angaben können erhalten bleiben oder gekürzt werden. Das Layout prüft zusätzlich Zeilenumbrüche und darstellbare Zeichen. Bei Platzproblemen oder fehlenden Schriftzeichen zeigt die Vorschau die betroffenen Namen und verhindert einen unvollständigen Export. Entwürfe und leere Felder können für eine Durchsicht mit ausgegeben werden.
+Das Formular und die API teilen sich die Zeichenlimits aus `src/fields.json`. Ältere längere Angaben können erhalten bleiben oder gekürzt werden. Das Layout prüft zusätzlich Zeilenumbrüche und darstellbare Zeichen. Bei Platzproblemen oder fehlenden Schriftzeichen zeigt die Vorschau die betroffenen Namen und verhindert einen unvollständigen Export. Unvollständige Beiträge lassen sich zur Durchsicht exportieren. Fehlende Inhalte bleiben leer.
 
 Die Fotos sind 80 mm hoch. Das Kindheitsfoto behält 4:5, das Redaktionsfoto 3:4. Die längeren Antworten stehen unter ihren Beschriftungen über die volle Textbreite. Maximal 220 Zeichen sind für das beste Schulerlebnis, 140 für Zukunftspläne und 90 für das Lebensmotto vorgesehen. Wohnort bleibt bei 50 und Abi-Text bei 2500 Zeichen.
 
@@ -79,7 +79,7 @@ Verwende hierfür ausschließlich eine lokale Testdatenbank mit erfundenen Daten
 1. Wähle im Steckbrief die Testperson Nora Beispiel und beispielsweise Bio als Leistungskurs.
 2. Trage einen Wohnort und Beispielantworten ein: Schulerlebnis „Gemeinsame Exkursion“, Zukunftsplan „Biologie studieren“, Motto „Neugierig bleiben“. Der Zeichenzähler zeigt die verbleibende Länge. Lade ein eigenes Testbild hoch, passe den Ausschnitt an und speichere.
 3. Öffne denselben Steckbrief im selben Browser erneut. Prüfe, ob Antworten und Foto erhalten sind.
-4. Öffne die Redaktion, melde dich mit dem lokal erzeugten Redaktionspasswort an und ergänze den Abi-Text und das Redaktionsfoto. Markiere den Beitrag als fertig.
+4. Öffne die Redaktion, melde dich mit dem lokal erzeugten Redaktionspasswort an und ergänze den Abi-Text und das Redaktionsfoto. Speichere den Beitrag und prüfe in der Übersicht, ob der Abi-Text als vorhanden angezeigt wird.
 5. Öffne den PDF-Export, wähle nur die Testperson aus und kontrolliere beide Seiten. Bei fehlendem Platz kürze die betroffene Antwort; bei Problemen mit Fotos oder Zeichen zeigt die Vorschau einen Hinweis.
 6. Exportiere zunächst einen einzelnen Beitrag. Prüfe die Reihenfolge der beiden Seiten, Bildausschnitte und Lesbarkeit, bevor du den ganzen Testjahrgang exportierst.
 
